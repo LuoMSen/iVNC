@@ -39,8 +39,8 @@ final class KeyboardDock {
         LinearLayout typing=new LinearLayout(activity);panel.addView(typing);
         input=new RemoteKeyInput(activity,text->result(keyboard.text(text)),symbol->result(keyboard.press(symbol)));
         typing.addView(input,new LinearLayout.LayoutParams(0,-2,1));
-        Button more=new Button(activity);more.setText(tr("More","更多"));more.setOnClickListener(view->extraRow.setVisibility(extraRow.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE));typing.addView(more);
-        Button close=new Button(activity);close.setText(tr("Hide","隐藏"));close.setOnClickListener(view->hide());typing.addView(close);
+        Button more=new Button(activity);more.setText(activity.getString(R.string.ml_keyboard_more));more.setOnClickListener(view->extraRow.setVisibility(extraRow.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE));typing.addView(more);
+        Button close=new Button(activity);close.setText(activity.getString(R.string.ml_keyboard_hide));close.setOnClickListener(view->hide());typing.addView(close);
         panel.addOnLayoutChangeListener((view,l,t,r,b,ol,ot,or,ob)->reserve());
         root.setOnApplyWindowInsetsListener((view,insets)->{
             imeBottom=insets.getInsets(WindowInsets.Type.ime()).bottom;
@@ -56,7 +56,7 @@ final class KeyboardDock {
     private Button button(LinearLayout row,String label){Button button=new Button(activity);button.setText(label);button.setTextSize(14);button.setAllCaps(false);button.setTextColor(0xffeeeeee);button.setMinHeight((int)(48*activity.getResources().getDisplayMetrics().density));button.setMinWidth(0);button.setMinimumWidth((int)(44*activity.getResources().getDisplayMetrics().density));button.setPadding(18,0,18,0);android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable();bg.setColor(0xff303641);bg.setCornerRadius(10*activity.getResources().getDisplayMetrics().density);button.setBackground(bg);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,-2);lp.setMargins(3,3,3,3);row.addView(button,lp);return button;}
     private void modifier(LinearLayout row,String label,int symbol){Button button=button(row,label);modifiers.put(symbol,button);button.setOnClickListener(view->{keyboard.toggle(symbol);refresh();});}
     private boolean result(boolean accepted){
-        if(!accepted)android.widget.Toast.makeText(activity,"Input unavailable, busy, or text too long",android.widget.Toast.LENGTH_SHORT).show();refresh();return accepted;
+        if(!accepted)android.widget.Toast.makeText(activity,activity.getString(R.string.ml_input_unavailable),android.widget.Toast.LENGTH_SHORT).show();refresh();return accepted;
     }
     private void refresh(){for(Map.Entry<Integer,Button> entry:modifiers.entrySet()){boolean selected=keyboard.selected(entry.getKey());entry.getValue().setTextColor(selected?0xff7fcaff:0xffeeeeee);entry.getValue().setSelected(selected);}}
     private void reserve(){reserved.accept(panel.getVisibility()==View.VISIBLE?panel.getHeight()+imeBottom:0);}
