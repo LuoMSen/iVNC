@@ -21,6 +21,11 @@ final class NativeTrackpad {
     private final float density,tapSlop,baseScrollStep;
     private float scrollStep,distance,scrollX,scrollY,originX,originY,originSpan,lastX,lastY,lastSpan;
     private int maximum;
+    private float pointerGain=1;
+    private boolean acceleration;
+    private long lastMoveTime;
+    void setPointerSpeed(int percent,boolean accelerated){pointerGain=Math.max(25,Math.min(250,percent))/100f;acceleration=accelerated;}
+
     private long started;
     private Mode mode=Mode.PENDING;
     private boolean dragLocked,tapDragging,suppressTap,direct;
@@ -44,7 +49,7 @@ final class NativeTrackpad {
     void down(int id,float x,float y,long time){
         if(contacts.isEmpty()){
             if(direct)output.position(x,y);
-            maximum=0;started=time;distance=scrollX=scrollY=0;mode=Mode.PENDING;suppressTap=false;downX=x;downY=y;
+            maximum=0;started=lastMoveTime=time;distance=scrollX=scrollY=0;mode=Mode.PENDING;suppressTap=false;downX=x;downY=y;
             if(!dragLocked&&lastTap!=Long.MIN_VALUE&&time>=lastTap&&time-lastTap<=300&&Math.hypot(x-lastTapX,y-lastTapY)<=24*density){
                 tapDragging=true;output.hold(true);
             }
@@ -59,6 +64,10 @@ final class NativeTrackpad {
     void move(int id,float x,float y){moveContacts(new int[]{id},new float[]{x},new float[]{y});}
     /** Consumes a complete MotionEvent together; sequential updates can mistake translation for a pinch. */
     void moveContacts(int[] ids,float[] xs,float[] ys){
+        moveContacts(ids,xs,ys,lastMoveTime+16);
+    }
+    void moveContacts(int[] ids,float[] xs,float[] ys,long time){
+        long elapsed=Math.max(1,Math.min(100,time-lastMoveTime));lastMoveTime=time;
         for(int i=0;i<ids.length;i++){
             float[] previous=contacts.get(ids[i]);if(previous==null)continue;
             float dx=xs[i]-previous[0],dy=ys[i]-previous[1];previous[0]=xs[i];previous[1]=ys[i];distance+=Math.hypot(dx,dy);
@@ -68,7 +77,7 @@ final class NativeTrackpad {
                     // second finger can begin scrolling/pinching without a click.
                     if(buttons()==0&&distance>tapSlop){tapDragging=true;output.hold(true);}
                     output.position(xs[i],ys[i]);
-                }else output.move(dx,dy);
+                }else {float gain=pointerGain;if(acceleration){float speed=(float)Math.hypot(dx,dy)/Math.max(.1f,density)/elapsed;gain*=1+Math.min(1.5f,Math.max(0,speed-.15f)*.8f);}output.move(dx*gain,dy*gain);}
             }
         }
         if(maximum!=2||contacts.size()!=2)return;
