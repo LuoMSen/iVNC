@@ -237,8 +237,8 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
             case "pointer-settings":trackpad.cancel();PointerSettings.show(this,trackpad);break;
             case "scroll":ScrollSettings.show(this,speed->trackpad.setScrollSpeed(speed));break;
             case "disconnect":stop();break;
-            case "fit":viewport.reset();applyViewport();break;
-            case "fill":trackpad.cancel();viewport.fill();applyViewport();break;
+            case "fit":releaseMouse();trackpad.cancel();viewport.reset();applyViewport();break;
+            case "fill":releaseMouse();trackpad.cancel();viewport.fill();applyViewport();break;
             case "zoom-in":case "zoom-out":
                 viewport.zoomBy(action.equals("zoom-in")?1.4f:1/1.4f,texture.getWidth()/2f,texture.getHeight()/2f);applyViewport();break;
             case "help":new AlertDialog.Builder(this).setTitle("Desktop gestures")
@@ -257,6 +257,7 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
         if(!viewport.contains(e.getX(),e.getY())&&mouseButtons==0)return true;
         cursorX=viewport.remoteX(e.getX());cursorY=viewport.remoteY(e.getY());
         if(action==MotionEvent.ACTION_SCROLL){
+            lastLocalPointerAt=android.os.SystemClock.uptimeMillis();updateCursor();
             mouseWheelY+=e.getAxisValue(MotionEvent.AXIS_VSCROLL);mouseWheelX+=e.getAxisValue(MotionEvent.AXIS_HSCROLL);
             mouseWheelY=mouseWheel(mouseWheelY,8,16);mouseWheelX=mouseWheel(mouseWheelX,64,32);return true;
         }
@@ -264,7 +265,7 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
         if((state&MotionEvent.BUTTON_TERTIARY)!=0)next|=2;
         if((state&MotionEvent.BUTTON_SECONDARY)!=0)next|=4;
         if(action==MotionEvent.ACTION_UP)next=0;
-        if(mouseButtons==0&&next!=0)trackpad.cancel();
+        if(mouseButtons==0&&next!=0){trackpad.cancel();touchActive=false;}
         mouseButtons=next;lastLocalPointerAt=android.os.SystemClock.uptimeMillis();updateCursor();
         connection.input(h->NativeRfb.pointer(h,(int)cursorX,(int)cursorY,mouseButtons));return true;
     }
@@ -318,7 +319,7 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
     @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture value){offline();connection.surface(null);surface=null;return true;}
     @Override public void onSurfaceTextureSizeChanged(SurfaceTexture value,int width,int height){fit();}
     @Override public void onSurfaceTextureUpdated(SurfaceTexture value){}
-    @Override public void onWindowFocusChanged(boolean focused){super.onWindowFocusChanged(focused);if(focused)ViewerControls.immersive(this);else {releaseMouse();if(keyboardDock!=null)keyboardDock.stopRepeating();}if(clipboard!=null)clipboard.focus(focused&&resumed);}
+    @Override public void onWindowFocusChanged(boolean focused){super.onWindowFocusChanged(focused);if(focused)ViewerControls.immersive(this);else {releaseMouse();if(trackpad!=null)trackpad.cancel();touchActive=false;if(keyboardDock!=null)keyboardDock.stopRepeating();}if(clipboard!=null)clipboard.focus(focused&&resumed);}
     @Override protected void onResume(){super.onResume();resumed=true;clipboard.focus(hasWindowFocus());connection.foreground(true);}
     @Override protected void onPause(){resumed=false;clipboard.focus(false);offline();connection.foreground(false);super.onPause();}
     @Override protected void onDestroy(){connection.close();saved.close();super.onDestroy();}
