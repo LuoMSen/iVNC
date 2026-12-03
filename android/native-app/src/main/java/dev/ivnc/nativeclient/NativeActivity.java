@@ -109,7 +109,7 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
             public void click(int button){pointer(button);pointer(0);}
             public void wheel(int mask){connection.input(handle->NativeRfb.wheel(handle,(int)cursorX,(int)cursorY,mask));}
         });
-        trackpad.setScrollSpeed(ScrollSettings.savedSpeed(this));
+        trackpad.setScrollSpeed(ScrollSettings.savedSpeed(this));PointerSettings.apply(this,trackpad);
         keyboardDock=new KeyboardDock(this,root,new NativeKeyboard(events->{
             return connected&&connection.keys(events);
         }),bottom->{
@@ -234,6 +234,7 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
             case "clipboard-send":clipboard.phone(true);break;
             case "log":showDebugLog();break;
             case "pipeline":pipeline.setChecked(!pipeline.isChecked());break;
+            case "pointer-settings":trackpad.cancel();PointerSettings.show(this,trackpad);break;
             case "scroll":ScrollSettings.show(this,speed->trackpad.setScrollSpeed(speed));break;
             case "disconnect":stop();break;
             case "fit":viewport.reset();applyViewport();break;
@@ -299,7 +300,7 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
         }else if(action==MotionEvent.ACTION_MOVE){
             int count=event.getPointerCount();int[] ids=new int[count];float[] xs=new float[count],ys=new float[count];
             for(int i=0;i<count;i++){ids[i]=event.getPointerId(i);xs[i]=event.getX(i);ys[i]=event.getY(i);}
-            trackpad.moveContacts(ids,xs,ys);
+            trackpad.moveContacts(ids,xs,ys,event.getEventTime());
         }else if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_POINTER_UP){
             trackpad.up(event.getPointerId(index),event.getEventTime());touchActive=action!=MotionEvent.ACTION_UP;
         }else if(action==MotionEvent.ACTION_CANCEL){trackpad.cancel();touchActive=false;}
