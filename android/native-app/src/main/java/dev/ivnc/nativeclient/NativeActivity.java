@@ -37,7 +37,8 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
     private Surface surface;
     private TextView status;
     private LinearLayout home;
-    private TextView homeDevice;
+    private TextView homeDevice,homeMessage;
+    private LinearLayout homeCard;
     private Button homeConnect;
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     private boolean zh(){return getResources().getConfiguration().getLocales().get(0).getLanguage().equals("zh");}
@@ -45,14 +46,15 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
     private android.graphics.drawable.GradientDrawable rounded(int color,int radius){android.graphics.drawable.GradientDrawable d=new android.graphics.drawable.GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));return d;}
     private TextView homeText(String value,int size,int color){TextView t=new TextView(this);t.setText(value);t.setTextSize(size);t.setTextColor(color);return t;}
     private void showHome(){if(home==null||synthetic)return;ConnectionProfile p=saved.profile();homeDevice.setText(p==null?tr("No saved Mac","尚未保存 Mac"):tr("Saved Mac","已保存的 Mac")+" · "+(p.highPerformance?tr("High Performance","高性能模式"):p.enhanced?tr("Standard","标准模式"):tr("Compatibility","兼容模式")));homeConnect.setText(p==null?getString(R.string.maclink_add):getString(R.string.maclink_connect));home.setVisibility(View.VISIBLE);}
-    private void hideHome(){if(home!=null)home.setVisibility(View.GONE);}
+    private void hideHome(){if(home!=null){home.setVisibility(View.GONE);homeMessage.setText("");}}
     private void createHome(FrameLayout root){
         home=new LinearLayout(this);home.setOrientation(LinearLayout.VERTICAL);home.setGravity(android.view.Gravity.CENTER);home.setPadding(dp(24),dp(24),dp(24),dp(24));home.setBackgroundColor(getColor(R.color.maclink_home));home.setClickable(true);
-        LinearLayout card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);card.setPadding(dp(24),dp(24),dp(24),dp(24));card.setBackground(rounded(getColor(R.color.maclink_card),16));
+        LinearLayout card=new LinearLayout(this);homeCard=card;card.setOrientation(LinearLayout.VERTICAL);card.setPadding(dp(24),dp(24),dp(24),dp(24));card.setBackground(rounded(getColor(R.color.maclink_card),16));
         FrameLayout.LayoutParams overlay=new FrameLayout.LayoutParams(-1,-1);root.addView(home,overlay);
         int cardWidth=Math.min(dp(440),getResources().getDisplayMetrics().widthPixels-dp(48));home.addView(card,new LinearLayout.LayoutParams(Math.max(dp(160),cardWidth),-2));
+        home.addOnLayoutChangeListener((v,l,t,right,b,ol,ot,or,ob)->{int available=Math.max(1,right-l-dp(48));int target=Math.min(dp(440),available);android.view.ViewGroup.LayoutParams params=homeCard.getLayoutParams();if(params.width!=target){params.width=target;homeCard.setLayoutParams(params);}});
         card.addView(homeText(getString(R.string.app_name),28,getColor(R.color.maclink_text)));TextView subtitle=homeText(tr("Local Mac screen sharing","局域网 · Mac 原生屏幕共享"),14,getColor(R.color.maclink_muted));subtitle.setPadding(0,dp(8),0,dp(24));card.addView(subtitle);
-        homeDevice=homeText("",18,getColor(R.color.maclink_text));card.addView(homeDevice);homeConnect=new Button(this);homeConnect.setAllCaps(false);homeConnect.setTextColor(0xffffffff);homeConnect.setBackground(rounded(0xff3679e8,12));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(52));lp.topMargin=dp(20);card.addView(homeConnect,lp);
+        homeDevice=homeText("",18,getColor(R.color.maclink_text));card.addView(homeDevice);homeMessage=homeText("",14,getColor(R.color.maclink_muted));homeMessage.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);card.addView(homeMessage);homeConnect=new Button(this);homeConnect.setAllCaps(false);homeConnect.setTextColor(0xffffffff);homeConnect.setBackground(rounded(0xff3679e8,12));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(52));lp.topMargin=dp(20);card.addView(homeConnect,lp);
         homeConnect.setOnClickListener(v->{ConnectionProfile p=saved.profile();if(p==null){connectionDialog();return;}host.setText(p.host);port.setText(String.valueOf(p.port));user.setText(p.username);password.setText("");compatibility.setChecked(!p.enhanced);highPerformance.setChecked(p.highPerformance);pipeline.setChecked(p.pipeline);remember.setChecked(true);connect();});
         Button edit=new Button(this);edit.setAllCaps(false);edit.setText(R.string.maclink_settings);edit.setOnClickListener(v->connectionDialog());card.addView(edit,new LinearLayout.LayoutParams(-1,dp(48)));home.setVisibility(View.GONE);
     }
@@ -131,7 +133,7 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
         if((!synthetic||getIntent().getBooleanExtra("ivnc.synthetic.autostart",false))&&stored!=null&&saved.autoResume()){profileSaved=true;connection.connect(stored);}
         else if(synthetic)connectionDialog();else {createHome(root);showHome();}
         if(home==null&&!synthetic)createHome(root);
-        if(saved.error()!=null){status.setText(saved.error());status.setVisibility(View.VISIBLE);}
+        if(saved.error()!=null){status.setText(saved.error());status.setVisibility(View.VISIBLE);if(homeMessage!=null)homeMessage.setText(saved.error());}
     }
     private void showDebugLog(){
         TextView text=new TextView(this);text.setTag("native-debug-text");text.setText(debugLog.snapshot());text.setTextIsSelectable(true);
@@ -149,6 +151,7 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
     }
     private EditText field(String hint,int type){EditText input=new EditText(this);input.setHint(hint);input.setSingleLine();input.setInputType(type);return input;}
     private void connectionDialog(){
+        if(connectionPanel!=null&&connectionPanel.isShowing())return;
         LinearLayout fields=new LinearLayout(this);fields.setPadding(dp(24),dp(12),dp(24),0);fields.setOrientation(LinearLayout.VERTICAL);
         for(EditText input:new EditText[]{host,port,user,password}){
             if(input.getParent()!=null)((android.view.ViewGroup)input.getParent()).removeView(input);TextView label=new TextView(this);label.setText(input==host?tr("Host address","主机地址"):input==port?tr("Port","端口"):input==user?tr("Username","用户名"):tr("Password","密码"));fields.addView(label);fields.addView(input);
@@ -169,20 +172,22 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
         android.widget.ScrollView content=new android.widget.ScrollView(this);content.addView(fields);
         connectionPanel=new AlertDialog.Builder(this).setTitle(tr("Connect to your Mac","连接 Mac")).setView(content)
             .setMessage(tr("macOS Screen Sharing","macOS 原生屏幕共享")).setCancelable(true)
-            .setPositiveButton(tr("Connect","连接"),(dialog,which)->connect()).setNeutralButton(tr("Disconnect","断开"),(dialog,which)->stop())
+            .setPositiveButton(tr("Connect","连接"),null).setNeutralButton(tr("Disconnect","断开"),(dialog,which)->stop())
             .setNegativeButton(tr("Cancel","取消"),null).create();connectionPanel.show();
+        connectionPanel.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{if(connect())connectionPanel.dismiss();});
+        connectionPanel.setOnDismissListener(d->password.setText(""));
     }
-    private void connect(){
+    private boolean connect(){
         status.setVisibility(View.VISIBLE);
         final int selectedPort;
         try{selectedPort=Integer.parseInt(port.getText().toString());if(selectedPort<1||selectedPort>65535)throw new NumberFormatException();}
-        catch(NumberFormatException invalid){status.setText("Invalid port");android.widget.Toast.makeText(this,tr("Invalid port","端口无效"),android.widget.Toast.LENGTH_SHORT).show();return;}
+        catch(NumberFormatException invalid){status.setText("Invalid port");android.widget.Toast.makeText(this,tr("Invalid port","端口无效"),android.widget.Toast.LENGTH_SHORT).show();return false;}
         String address=host.getText().toString().trim(),username=user.getText().toString(),secret=password.getText().toString();
         ConnectionProfile stored=saved.profile();if(secret.isEmpty()&&stored!=null&&stored.matches(address,selectedPort,username))secret=stored.password;
-        if(address.isEmpty()||username.isEmpty()||secret.isEmpty()){status.setText("Enter the Mac address and login");android.widget.Toast.makeText(this,tr("Enter the Mac address and login","请输入主机地址和登录凭据"),android.widget.Toast.LENGTH_SHORT).show();return;}
+        if(address.isEmpty()||username.isEmpty()||secret.isEmpty()){status.setText("Enter the Mac address and login");android.widget.Toast.makeText(this,tr("Enter the Mac address and login","请输入主机地址和登录凭据"),android.widget.Toast.LENGTH_SHORT).show();return false;}
         hideHome();password.setText("");trackpad.cancel();clipboard.ready(false);connected=screenReady=false;haveFramebuffer=false;profileSaved=false;
         if(!remember.isChecked())saved.forget(ok->{});
-        connection.connect(new ConnectionProfile(address,selectedPort,username,secret,!compatibility.isChecked(),pipeline.isChecked(),remember.isChecked(),highPerformance.isChecked()));
+        connection.connect(new ConnectionProfile(address,selectedPort,username,secret,!compatibility.isChecked(),pipeline.isChecked(),remember.isChecked(),highPerformance.isChecked()));return true;
     }
     private void event(String kind,String value){
         if(kind.equals("cursor")){
@@ -198,8 +203,8 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
         if(kind.equals("status")&&value.startsWith("Native standard VNC connected"))connected=true;
         if(kind.equals("error")||(kind.equals("status")&&value.equals("Native connection ended"))){connected=screenReady=false;clipboard.ready(false);trackpad.cancel();cursor.setVisibility(View.INVISIBLE);}
         if(kind.equals("metrics")||kind.equals("protocol"))return;
-        if(kind.equals("error")){if(errorShown)return;errorShown=true;}
-        else if(kind.equals("status")&&value.startsWith("Connecting"))errorShown=false;
+        if(kind.equals("error")){if(errorShown)return;errorShown=true;if(!synthetic){keyboardDock.hide();showHome();homeMessage.setText(value);}}
+        else if(kind.equals("status")&&value.startsWith("Connecting")){errorShown=false;hideHome();}
         else if(kind.equals("status")&&errorShown)return;
         status.setVisibility(connected&&screenReady&&!errorShown?View.GONE:View.VISIBLE);
         if(kind.equals("size")){
@@ -207,7 +212,7 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
             if(!haveFramebuffer||width!=nextWidth||height!=nextHeight){cursorX=nextWidth/2f;cursorY=nextHeight/2f;viewport.reset();}
             width=nextWidth;height=nextHeight;haveFramebuffer=true;fit();
         }else if(kind.equals("frames")){
-            screenReady=true;if(connected){cursor.setVisibility(View.VISIBLE);status.setVisibility(View.GONE);}
+            screenReady=true;hideHome();if(connected){cursor.setVisibility(View.VISIBLE);status.setVisibility(View.GONE);}
             if(!profileSaved&&connection.profile()!=null){profileSaved=true;ConnectionProfile profile=connection.profile();
                 if(profile.remember){saved.autoResume(true);saved.save(profile,ok->{if(!ok)android.widget.Toast.makeText(this,"Connection works, but saving failed",android.widget.Toast.LENGTH_LONG).show();else password.setHint("Saved password");});}}
             status.setText((connection.profile()!=null&&connection.profile().highPerformance?"High Performance":"Native Standard")+" · "+value+" Surface posts");
@@ -259,7 +264,7 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
         if(keyboardDock!=null)keyboardDock.clear();connected=screenReady=false;touchActive=false;clipboard.ready(false);
         if(trackpad!=null)trackpad.cancel();if(cursor!=null)cursor.setVisibility(View.INVISIBLE);
     }
-    private void stop(){if(keyboardDock!=null)keyboardDock.hide();offline();connection.disconnect();saved.autoResume(false);showHome();}
+    private void stop(){if(keyboardDock!=null)keyboardDock.hide();offline();connection.disconnect();saved.autoResume(false);showHome();if(homeMessage!=null)homeMessage.setText("");}
     @Override public void onSurfaceTextureAvailable(SurfaceTexture value,int width,int height){surface=new Surface(value);fit();connection.surface(surface);}
     @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture value){offline();connection.surface(null);surface=null;return true;}
     @Override public void onSurfaceTextureSizeChanged(SurfaceTexture value,int width,int height){fit();}
