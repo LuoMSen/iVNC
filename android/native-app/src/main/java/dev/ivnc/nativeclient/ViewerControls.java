@@ -54,5 +54,5 @@ final class ViewerControls {
         dialog.show();
         android.view.Window w=dialog.getWindow();if(w!=null){boolean landscape=a.getResources().getConfiguration().orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE;w.setGravity(landscape?Gravity.END|Gravity.CENTER_VERTICAL:Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);w.setLayout(Math.min(dp(a,420),a.getResources().getDisplayMetrics().widthPixels-dp(a,24)),Math.min(w.getDecorView().getMeasuredHeight()>0?w.getDecorView().getMeasuredHeight():dp(a,560),a.getResources().getDisplayMetrics().heightPixels-dp(a,48)));}
     }
-    private static void inputMode(Button b,boolean direct){b.setText(direct?"TOUCH":"PAD");b.setTextSize(direct?10:14);b.setContentDescription(direct?"Touch mode. Switch to trackpad mode":"Trackpad mode. Switch to touch mode");}
+    private static void inputMode(Button b,boolean direct){b.setText(direct?"TOUCH":"PAD");b.setTextSize(direct?10:14);b.setContentDescription(b.getContext().getString(direct?R.string.ml_mode_touch:R.string.ml_mode_pad));}
 }
