@@ -20,13 +20,20 @@ final class NativeConnection implements AutoCloseable {
     private long handle;
     private boolean started,wanted;
     private int retries;
+    enum State { IDLE, CONNECTING, STREAMING, RETRY_WAIT, PAUSED, FAILED }
+    private State state=State.IDLE;
+    State state(){return state;}
+    private static final long CONNECT_TIMEOUT_MS=30000;
+    private Runnable timeout;
+    private void cancelTimeout(){if(timeout!=null){main.removeCallbacks(timeout);timeout=null;}}
+    private void armTimeout(long token){cancelTimeout();timeout=()->{if(token!=epoch||state!=State.CONNECTING)return;suspend();events.event("error","Connection timed out before first frame");retryLater();};main.postDelayed(timeout,CONNECT_TIMEOUT_MS);}
     private static final long[] RETRY_MS={1000,2000,4000,8000,16000};
     private final Runnable retry=()->start();
     private void cancelRetry(){main.removeCallbacks(retry);}
     private void retryLater(){
-        cancelRetry();if(!wanted||!foreground||surface==null)return;
-        if(retries>=RETRY_MS.length){wanted=false;events.event("error","Automatic reconnect limit reached; connect manually.");return;}
-        long delay=RETRY_MS[retries++];events.event("status","Reconnecting in "+(delay/1000)+"s ("+retries+"/"+RETRY_MS.length+")");main.postDelayed(retry,delay);
+        cancelRetry();cancelTimeout();if(!wanted||!foreground||surface==null){state=wanted?State.PAUSED:State.FAILED;return;}
+        if(retries>=RETRY_MS.length){wanted=false;state=State.FAILED;events.event("error","Automatic reconnect limit reached; connect manually.");return;}
+        state=State.RETRY_WAIT;long delay=RETRY_MS[retries++];events.event("status","Reconnecting in "+(delay/1000)+"s ("+retries+"/"+RETRY_MS.length+")");main.postDelayed(retry,delay);
     }
     private ConnectionProfile profile;
     NativeConnection(NativeRfb.Events events){this.events=events;}
@@ -35,16 +42,16 @@ final class NativeConnection implements AutoCloseable {
     }
     ConnectionProfile profile(){return profile;}
     void connect(ConnectionProfile profile){suspend();this.profile=profile;wanted=true;retries=0;start();}
-    void foreground(boolean visible){foreground=visible;if(visible){retries=0;start();}else suspend();}
+    void foreground(boolean visible){foreground=visible;if(visible){retries=0;start();}else {suspend();state=wanted?State.PAUSED:State.IDLE;}}
     void surface(Surface surface){if(this.surface!=surface){suspend();Surface old=this.surface;this.surface=surface;if(old!=null)worker.execute(old::release);}start();}
-    void disconnect(){wanted=false;profile=null;suspend();}
+    void disconnect(){wanted=false;profile=null;suspend();state=State.IDLE;}
     void input(LongConsumer action){synchronized(lifetime){if(handle!=0)action.accept(handle);}}
     boolean keys(int[] keys){synchronized(lifetime){return handle!=0&&NativeRfb.keys(handle,keys);}}
     boolean clipboard(int action,byte[] bytes){synchronized(lifetime){return handle!=0&&NativeRfb.clipboard(handle,action,bytes);}}
-    private void suspend(){cancelRetry();epoch++;started=false;synchronized(lifetime){if(handle!=0)NativeRfb.stop(handle);}}
+    private void suspend(){cancelRetry();cancelTimeout();epoch++;started=false;synchronized(lifetime){if(handle!=0)NativeRfb.stop(handle);}}
     private void start(){
         if(!wanted||started||!foreground||surface==null||!surface.isValid()||profile==null)return;
-        started=true;final long token=++epoch;final Surface target=surface;final ConnectionProfile selected=profile;
+        cancelRetry();started=true;state=State.CONNECTING;final long token=++epoch;armTimeout(token);final Surface target=surface;final ConnectionProfile selected=profile;
         worker.execute(()->{
             final long session;
             synchronized(lifetime){
@@ -52,8 +59,8 @@ final class NativeConnection implements AutoCloseable {
                 session=NativeRfb.create(new NativeRfb.Events(){
                     public void event(String kind,String value){main.post(()->{
                         if(token!=epoch||!foreground)return;
-                        if(kind.equals("error")&&permanentFailure(value))wanted=false;
-                        if(kind.equals("frames"))retries=0;
+                        if(kind.equals("error")&&permanentFailure(value)){wanted=false;state=State.FAILED;cancelTimeout();}
+                        if(kind.equals("frames")){retries=0;state=State.STREAMING;cancelTimeout();}
                         if(kind.equals("status")&&value.equals("Native connection ended")){started=false;events.event(kind,value);retryLater();return;}
                         events.event(kind,value);
                     });}
