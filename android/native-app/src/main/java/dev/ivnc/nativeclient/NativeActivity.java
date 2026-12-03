@@ -32,6 +32,8 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
     private CursorOverlay cursor;
     private android.widget.ToggleButton pipeline;
     private boolean connected,touchActive,ignoreTouch;
+    private int mouseButtons;
+    private float mouseWheelX,mouseWheelY;
     private long lastLocalPointerAt;
     private static final long CURSOR_ECHO_GRACE_MS=150;
     private Surface surface;
@@ -116,6 +118,7 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
             for(View viewer:new View[]{texture,cursor}){FrameLayout.LayoutParams layout=(FrameLayout.LayoutParams)viewer.getLayoutParams();if(layout.bottomMargin!=margin){layout.bottomMargin=margin;viewer.setLayoutParams(layout);}}
         });
         texture.setOnTouchListener(this::touch);
+        texture.setOnGenericMotionListener((v,e)->mouse(e));
         setContentView(root);root.post(()->ViewerControls.immersive(this));
         host=field(getString(R.string.ml_mac_address),InputType.TYPE_CLASS_TEXT);port=field(getString(R.string.ml_port),InputType.TYPE_CLASS_NUMBER);port.setText("5900");
         user=field(getString(R.string.ml_mac_username),InputType.TYPE_CLASS_TEXT);password=field(getString(R.string.ml_mac_password),InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
@@ -185,7 +188,7 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
         String address=host.getText().toString().trim(),username=user.getText().toString(),secret=password.getText().toString();
         ConnectionProfile stored=saved.profile();if(secret.isEmpty()&&stored!=null&&stored.matches(address,selectedPort,username))secret=stored.password;
         if(address.isEmpty()||username.isEmpty()||secret.isEmpty()){status.setText("Enter the Mac address and login");android.widget.Toast.makeText(this,tr("Enter the Mac address and login","请输入主机地址和登录凭据"),android.widget.Toast.LENGTH_SHORT).show();return false;}
-        hideHome();password.setText("");trackpad.cancel();clipboard.ready(false);connected=screenReady=false;haveFramebuffer=false;profileSaved=false;
+        hideHome();password.setText("");releaseMouse();trackpad.cancel();clipboard.ready(false);connected=screenReady=false;haveFramebuffer=false;profileSaved=false;
         if(!remember.isChecked())saved.forget(ok->{});
         connection.connect(new ConnectionProfile(address,selectedPort,username,secret,!compatibility.isChecked(),pipeline.isChecked(),remember.isChecked(),highPerformance.isChecked()));return true;
     }
@@ -244,7 +247,33 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
     private void fit(){viewport.resize(texture.getWidth(),texture.getHeight(),width,height);if(trackpad==null||!trackpad.direct())viewport.follow(cursorX,cursorY);applyViewport();}
     private void applyViewport(){renderer.apply(viewport);updateCursor();}
     private void updateCursor(){cursor.position(width,height,cursorX,cursorY);}
+    private boolean mouse(MotionEvent e){
+        if(!e.isFromSource(android.view.InputDevice.SOURCE_MOUSE))return false;
+        if(!connected||!screenReady)return true;
+        int action=e.getActionMasked();
+        if(action==MotionEvent.ACTION_CANCEL||action==MotionEvent.ACTION_HOVER_EXIT){releaseMouse();return true;}
+        if(!viewport.contains(e.getX(),e.getY())&&mouseButtons==0)return true;
+        cursorX=viewport.remoteX(e.getX());cursorY=viewport.remoteY(e.getY());
+        if(action==MotionEvent.ACTION_SCROLL){
+            mouseWheelY+=e.getAxisValue(MotionEvent.AXIS_VSCROLL);mouseWheelX+=e.getAxisValue(MotionEvent.AXIS_HSCROLL);
+            mouseWheelY=mouseWheel(mouseWheelY,8,16);mouseWheelX=mouseWheel(mouseWheelX,64,32);return true;
+        }
+        int state=e.getButtonState();int next=(state&MotionEvent.BUTTON_PRIMARY)!=0?1:0;
+        if((state&MotionEvent.BUTTON_TERTIARY)!=0)next|=2;
+        if((state&MotionEvent.BUTTON_SECONDARY)!=0)next|=4;
+        if(action==MotionEvent.ACTION_UP)next=0;
+        if(mouseButtons==0&&next!=0)trackpad.cancel();
+        mouseButtons=next;lastLocalPointerAt=android.os.SystemClock.uptimeMillis();updateCursor();
+        connection.input(h->NativeRfb.pointer(h,(int)cursorX,(int)cursorY,mouseButtons));return true;
+    }
+    private float mouseWheel(float amount,int positive,int negative){
+        for(int i=0;i<16&&Math.abs(amount)>=1;i++){int mask=amount>0?positive:negative;connection.input(h->NativeRfb.wheel(h,(int)cursorX,(int)cursorY,mask));amount+=amount>0?-1:1;}return Math.max(-1,Math.min(1,amount));
+    }
+    private void releaseMouse(){if(mouseButtons!=0){mouseButtons=0;connection.input(h->NativeRfb.pointer(h,(int)cursorX,(int)cursorY,0));}mouseWheelX=mouseWheelY=0;}
     private boolean touch(View view,MotionEvent event){
+        if(event.isFromSource(android.view.InputDevice.SOURCE_MOUSE))return mouse(event);
+        if(!connected||!screenReady)return true;
+        if(event.getActionMasked()==MotionEvent.ACTION_DOWN)releaseMouse();
         int action=event.getActionMasked(),index=event.getActionIndex();
         if(action==MotionEvent.ACTION_DOWN)ignoreTouch=trackpad.direct()&&!viewport.contains(event.getX(),event.getY());
         if(ignoreTouch)return true;
@@ -261,6 +290,7 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
     }
     private void pointer(int buttons){lastLocalPointerAt=android.os.SystemClock.uptimeMillis();if(trackpad==null||!trackpad.direct())viewport.follow(cursorX,cursorY);applyViewport();connection.input(handle->NativeRfb.pointer(handle,(int)cursorX,(int)cursorY,buttons));}
     private void offline(){
+        releaseMouse();
         if(keyboardDock!=null)keyboardDock.hide();connected=screenReady=false;touchActive=false;clipboard.ready(false);
         if(trackpad!=null)trackpad.cancel();if(cursor!=null)cursor.setVisibility(View.INVISIBLE);
     }
@@ -269,7 +299,7 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
     @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture value){offline();connection.surface(null);surface=null;return true;}
     @Override public void onSurfaceTextureSizeChanged(SurfaceTexture value,int width,int height){fit();}
     @Override public void onSurfaceTextureUpdated(SurfaceTexture value){}
-    @Override public void onWindowFocusChanged(boolean focused){super.onWindowFocusChanged(focused);if(focused)ViewerControls.immersive(this);else if(keyboardDock!=null)keyboardDock.stopRepeating();if(clipboard!=null)clipboard.focus(focused&&resumed);}
+    @Override public void onWindowFocusChanged(boolean focused){super.onWindowFocusChanged(focused);if(focused)ViewerControls.immersive(this);else {releaseMouse();if(keyboardDock!=null)keyboardDock.stopRepeating();}if(clipboard!=null)clipboard.focus(focused&&resumed);}
     @Override protected void onResume(){super.onResume();resumed=true;clipboard.focus(hasWindowFocus());connection.foreground(true);}
     @Override protected void onPause(){resumed=false;clipboard.focus(false);offline();connection.foreground(false);super.onPause();}
     @Override protected void onDestroy(){connection.close();saved.close();super.onDestroy();}
