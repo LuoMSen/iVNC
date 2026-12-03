@@ -269,6 +269,23 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
     private float mouseWheel(float amount,int positive,int negative){
         for(int i=0;i<16&&Math.abs(amount)>=1;i++){int mask=amount>0?positive:negative;connection.input(h->NativeRfb.wheel(h,(int)cursorX,(int)cursorY,mask));amount+=amount>0?-1:1;}return Math.max(-1,Math.min(1,amount));
     }
+    @Override public boolean dispatchKeyEvent(android.view.KeyEvent event){
+        if(!connected||!screenReady||(home!=null&&home.getVisibility()==View.VISIBLE)||
+            (connectionPanel!=null&&connectionPanel.isShowing())||
+            (debugDialog!=null&&debugDialog.isShowing())||
+            event.getDeviceId()<0||!event.isFromSource(android.view.InputDevice.SOURCE_KEYBOARD))
+            return super.dispatchKeyEvent(event);
+        int code=event.getKeyCode();
+        if(code==android.view.KeyEvent.KEYCODE_BACK||code==android.view.KeyEvent.KEYCODE_HOME||
+            code==android.view.KeyEvent.KEYCODE_VOLUME_UP||code==android.view.KeyEvent.KEYCODE_VOLUME_DOWN||
+            code==android.view.KeyEvent.KEYCODE_VOLUME_MUTE)return super.dispatchKeyEvent(event);
+        int symbol=PhysicalKeys.symbol(event);
+        if(symbol==0)return super.dispatchKeyEvent(event);
+        if(event.getAction()==android.view.KeyEvent.ACTION_DOWN){
+            connection.keys(PhysicalKeys.batch(symbol,event.isCtrlPressed(),event.isAltPressed(),event.isMetaPressed(),event.isShiftPressed()));
+        }
+        return true;
+    }
     private void releaseMouse(){if(mouseButtons!=0){mouseButtons=0;connection.input(h->NativeRfb.pointer(h,(int)cursorX,(int)cursorY,0));}mouseWheelX=mouseWheelY=0;}
     private boolean touch(View view,MotionEvent event){
         if(event.isFromSource(android.view.InputDevice.SOURCE_MOUSE))return mouse(event);
