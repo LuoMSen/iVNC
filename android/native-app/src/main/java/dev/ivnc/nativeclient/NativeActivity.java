@@ -117,8 +117,8 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
         });
         texture.setOnTouchListener(this::touch);
         setContentView(root);root.post(()->ViewerControls.immersive(this));
-        host=field("Mac address",InputType.TYPE_CLASS_TEXT);port=field("Port",InputType.TYPE_CLASS_NUMBER);port.setText("5900");
-        user=field("Mac username",InputType.TYPE_CLASS_TEXT);password=field("Mac password",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        host=field(getString(R.string.ml_mac_address),InputType.TYPE_CLASS_TEXT);port=field(getString(R.string.ml_port),InputType.TYPE_CLASS_NUMBER);port.setText("5900");
+        user=field(getString(R.string.ml_mac_username),InputType.TYPE_CLASS_TEXT);password=field(getString(R.string.ml_mac_password),InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
         password.setTransformationMethod(android.text.method.PasswordTransformationMethod.getInstance());
         password.setTag("native-password");
         password.setSaveEnabled(false);
@@ -129,7 +129,7 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
         compatibility.setOnCheckedChangeListener((button,enabled)->{if(enabled)highPerformance.setChecked(false);});
         remember=new android.widget.CheckBox(this);remember.setText(tr("Remember connection securely","安全保存连接凭据"));remember.setChecked(true);
         ConnectionProfile stored=saved.profile();
-        if(stored!=null){host.setText(stored.host);port.setText(String.valueOf(stored.port));user.setText(stored.username);compatibility.setChecked(!stored.enhanced);pipeline.setChecked(stored.pipeline);highPerformance.setChecked(stored.highPerformance);password.setHint("Saved password");}
+        if(stored!=null){host.setText(stored.host);port.setText(String.valueOf(stored.port));user.setText(stored.username);compatibility.setChecked(!stored.enhanced);pipeline.setChecked(stored.pipeline);highPerformance.setChecked(stored.highPerformance);password.setHint(getString(R.string.ml_saved_password));}
         if((!synthetic||getIntent().getBooleanExtra("ivnc.synthetic.autostart",false))&&stored!=null&&saved.autoResume()){profileSaved=true;connection.connect(stored);}
         else if(synthetic)connectionDialog();else {createHome(root);showHome();}
         if(home==null&&!synthetic)createHome(root);
@@ -139,13 +139,13 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
         TextView text=new TextView(this);text.setTag("native-debug-text");text.setText(debugLog.snapshot());text.setTextIsSelectable(true);
         text.setTypeface(android.graphics.Typeface.MONOSPACE);text.setTextSize(12);text.setPadding(24,16,24,16);
         android.widget.ScrollView scroll=new android.widget.ScrollView(this);scroll.addView(text);
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Native connection log").setView(scroll)
-            .setPositiveButton("Copy",null).setNeutralButton("Clear",null).setNegativeButton("Close",null).create();
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(getString(R.string.ml_debug_title)).setView(scroll)
+            .setPositiveButton(getString(R.string.ml_copy),null).setNeutralButton(getString(R.string.ml_clear),null).setNegativeButton(getString(R.string.ml_close),null).create();
         debugDialog=dialog;dialog.show();
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
                 android.content.ClipboardManager clipboard=getSystemService(android.content.ClipboardManager.class);
                 clipboard.setPrimaryClip(android.content.ClipData.newPlainText("iVNC native debug log",text.getText()));
-                android.widget.Toast.makeText(this,"Debug log copied",android.widget.Toast.LENGTH_SHORT).show();
+                android.widget.Toast.makeText(this,getString(R.string.ml_log_copied),android.widget.Toast.LENGTH_SHORT).show();
             });
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{debugLog.clear();text.setText(debugLog.snapshot());});
     }
@@ -154,7 +154,7 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
         if(connectionPanel!=null&&connectionPanel.isShowing())return;
         LinearLayout fields=new LinearLayout(this);fields.setPadding(dp(24),dp(12),dp(24),0);fields.setOrientation(LinearLayout.VERTICAL);
         for(EditText input:new EditText[]{host,port,user,password}){
-            if(input.getParent()!=null)((android.view.ViewGroup)input.getParent()).removeView(input);TextView label=new TextView(this);label.setText(input==host?tr("Host address","主机地址"):input==port?tr("Port","端口"):input==user?tr("Username","用户名"):tr("Password","密码"));fields.addView(label);fields.addView(input);
+            if(input.getParent()!=null)((android.view.ViewGroup)input.getParent()).removeView(input);TextView label=new TextView(this);label.setText(input==host?tr("Host address","主机地址"):input==port?tr(getString(R.string.ml_port),"端口"):input==user?tr("Username","用户名"):tr("Password","密码"));fields.addView(label);fields.addView(input);
         }
         if(compatibility.getParent()!=null)((android.view.ViewGroup)compatibility.getParent()).removeView(compatibility);
         if(synthetic)fields.addView(compatibility);
@@ -167,7 +167,7 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
         TextView note=new TextView(this);note.setText(saved.error()!=null?saved.error():saved.profile()==null?"Login is encrypted on this device when remembered.":"Saved connection · password stored securely");fields.addView(note);
         if(saved.profile()!=null||saved.error()!=null){Button forget=new Button(this);forget.setText(tr("Forget saved connection","忘记已保存连接"));forget.setTag("native-forget-connection");forget.setOnClickListener(view->new AlertDialog.Builder(this).setMessage(tr("Forget saved credentials?","删除已保存的连接凭据？")).setNegativeButton(tr("Cancel","取消"),null).setPositiveButton(tr("Forget","删除"),(confirm,which)->{
             stop();saved.forget(ok->{note.setText(ok?"Saved connection forgotten":"Could not fully remove saved connection");showHome();});
-            password.setText("");password.setHint("Mac password");remember.setChecked(false);forget.setEnabled(false);
+            password.setText("");password.setHint(getString(R.string.ml_mac_password));remember.setChecked(false);forget.setEnabled(false);
         }).show());fields.addView(forget);}
         android.widget.ScrollView content=new android.widget.ScrollView(this);content.addView(fields);
         connectionPanel=new AlertDialog.Builder(this).setTitle(tr("Connect to your Mac","连接 Mac")).setView(content)
@@ -214,7 +214,7 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
         }else if(kind.equals("frames")){
             screenReady=true;hideHome();if(connected){cursor.setVisibility(View.VISIBLE);status.setVisibility(View.GONE);}
             if(!profileSaved&&connection.profile()!=null){profileSaved=true;ConnectionProfile profile=connection.profile();
-                if(profile.remember){saved.autoResume(true);saved.save(profile,ok->{if(!ok)android.widget.Toast.makeText(this,"Connection works, but saving failed",android.widget.Toast.LENGTH_LONG).show();else password.setHint("Saved password");});}}
+                if(profile.remember){saved.autoResume(true);saved.save(profile,ok->{if(!ok)android.widget.Toast.makeText(this,getString(R.string.ml_save_failed),android.widget.Toast.LENGTH_LONG).show();else password.setHint(getString(R.string.ml_saved_password));});}}
             status.setText((connection.profile()!=null&&connection.profile().highPerformance?"High Performance":"Native Standard")+" · "+value+" Surface posts");
         }
         else status.setText(value);
@@ -224,7 +224,7 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
             case "input-mode":trackpad.setDirect(!trackpad.direct());touchActive=false;break;
             case "keyboard":trackpad.cancel();keyboardDock.toggle();break;
             case "drag-lock":
-                if(connected)trackpad.setDragLocked(!trackpad.dragLocked());else android.widget.Toast.makeText(this,"Connect to your Mac first",android.widget.Toast.LENGTH_SHORT).show();break;
+                if(connected)trackpad.setDragLocked(!trackpad.dragLocked());else android.widget.Toast.makeText(this,getString(R.string.ml_connect_first),android.widget.Toast.LENGTH_SHORT).show();break;
             case "connection":trackpad.cancel();keyboardDock.hide();connectionDialog();break;
             case "refresh":connection.input(NativeRfb::refresh);break;
             case "clipboard-get":clipboard.request();break;
@@ -261,7 +261,7 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
     }
     private void pointer(int buttons){lastLocalPointerAt=android.os.SystemClock.uptimeMillis();if(trackpad==null||!trackpad.direct())viewport.follow(cursorX,cursorY);applyViewport();connection.input(handle->NativeRfb.pointer(handle,(int)cursorX,(int)cursorY,buttons));}
     private void offline(){
-        if(keyboardDock!=null)keyboardDock.clear();connected=screenReady=false;touchActive=false;clipboard.ready(false);
+        if(keyboardDock!=null)keyboardDock.hide();connected=screenReady=false;touchActive=false;clipboard.ready(false);
         if(trackpad!=null)trackpad.cancel();if(cursor!=null)cursor.setVisibility(View.INVISIBLE);
     }
     private void stop(){if(keyboardDock!=null)keyboardDock.hide();offline();connection.disconnect();saved.autoResume(false);showHome();if(homeMessage!=null)homeMessage.setText("");}
