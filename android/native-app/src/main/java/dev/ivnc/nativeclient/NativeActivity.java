@@ -114,7 +114,7 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
             return connected&&connection.keys(events);
         }),bottom->{
             keyboardReserved=Math.min(bottom,Math.max(0,root.getHeight()-(int)(72*getResources().getDisplayMetrics().density)));ViewerControls.reserved(root,keyboardReserved);
-            int margin=Math.min(bottom,Math.max(0,root.getHeight()-64));
+            int margin=keyboardReserved;
             for(View viewer:new View[]{texture,cursor}){FrameLayout.LayoutParams layout=(FrameLayout.LayoutParams)viewer.getLayoutParams();if(layout.bottomMargin!=margin){layout.bottomMargin=margin;viewer.setLayoutParams(layout);}}
         });
         texture.setOnTouchListener(this::touch);
@@ -238,6 +238,7 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
             case "scroll":ScrollSettings.show(this,speed->trackpad.setScrollSpeed(speed));break;
             case "disconnect":stop();break;
             case "fit":viewport.reset();applyViewport();break;
+            case "fill":trackpad.cancel();viewport.fill();applyViewport();break;
             case "zoom-in":case "zoom-out":
                 viewport.zoomBy(action.equals("zoom-in")?1.4f:1/1.4f,texture.getWidth()/2f,texture.getHeight()/2f);applyViewport();break;
             case "help":new AlertDialog.Builder(this).setTitle("Desktop gestures")
