@@ -44,17 +44,17 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
     private String tr(String en,String cn){return zh()?cn:en;}
     private android.graphics.drawable.GradientDrawable rounded(int color,int radius){android.graphics.drawable.GradientDrawable d=new android.graphics.drawable.GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));return d;}
     private TextView homeText(String value,int size,int color){TextView t=new TextView(this);t.setText(value);t.setTextSize(size);t.setTextColor(color);return t;}
-    private void showHome(){if(home==null||synthetic)return;ConnectionProfile p=saved.profile();homeDevice.setText(p==null?tr("No saved Mac","尚未保存 Mac"):tr("Saved Mac","已保存的 Mac")+" · "+(p.highPerformance?tr("High Performance","高性能模式"):p.enhanced?tr("Standard","标准模式"):tr("Compatibility","兼容模式")));homeConnect.setText(p==null?tr("Add Mac","添加 Mac"):tr("Connect","连接 Mac"));home.setVisibility(View.VISIBLE);}
+    private void showHome(){if(home==null||synthetic)return;ConnectionProfile p=saved.profile();homeDevice.setText(p==null?tr("No saved Mac","尚未保存 Mac"):tr("Saved Mac","已保存的 Mac")+" · "+(p.highPerformance?tr("High Performance","高性能模式"):p.enhanced?tr("Standard","标准模式"):tr("Compatibility","兼容模式")));homeConnect.setText(p==null?getString(R.string.maclink_add):getString(R.string.maclink_connect));home.setVisibility(View.VISIBLE);}
     private void hideHome(){if(home!=null)home.setVisibility(View.GONE);}
     private void createHome(FrameLayout root){
-        home=new LinearLayout(this);home.setOrientation(LinearLayout.VERTICAL);home.setGravity(android.view.Gravity.CENTER);home.setPadding(dp(24),dp(24),dp(24),dp(24));home.setBackgroundColor(0xff101216);home.setClickable(true);
-        LinearLayout card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);card.setPadding(dp(24),dp(24),dp(24),dp(24));card.setBackground(rounded(0xff20242c,16));
+        home=new LinearLayout(this);home.setOrientation(LinearLayout.VERTICAL);home.setGravity(android.view.Gravity.CENTER);home.setPadding(dp(24),dp(24),dp(24),dp(24));home.setBackgroundColor(getColor(R.color.maclink_home));home.setClickable(true);
+        LinearLayout card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);card.setPadding(dp(24),dp(24),dp(24),dp(24));card.setBackground(rounded(getColor(R.color.maclink_card),16));
         FrameLayout.LayoutParams overlay=new FrameLayout.LayoutParams(-1,-1);root.addView(home,overlay);
         int cardWidth=Math.min(dp(440),getResources().getDisplayMetrics().widthPixels-dp(48));home.addView(card,new LinearLayout.LayoutParams(Math.max(dp(160),cardWidth),-2));
-        card.addView(homeText("MacLink",28,0xfff4f6fa));TextView subtitle=homeText(tr("Local Mac screen sharing","局域网 · Mac 原生屏幕共享"),14,0xffa7afbc);subtitle.setPadding(0,dp(8),0,dp(24));card.addView(subtitle);
-        homeDevice=homeText("",18,0xfff4f6fa);card.addView(homeDevice);homeConnect=new Button(this);homeConnect.setAllCaps(false);homeConnect.setTextColor(0xffffffff);homeConnect.setBackground(rounded(0xff3679e8,12));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(52));lp.topMargin=dp(20);card.addView(homeConnect,lp);
+        card.addView(homeText(getString(R.string.app_name),28,getColor(R.color.maclink_text)));TextView subtitle=homeText(tr("Local Mac screen sharing","局域网 · Mac 原生屏幕共享"),14,getColor(R.color.maclink_muted));subtitle.setPadding(0,dp(8),0,dp(24));card.addView(subtitle);
+        homeDevice=homeText("",18,getColor(R.color.maclink_text));card.addView(homeDevice);homeConnect=new Button(this);homeConnect.setAllCaps(false);homeConnect.setTextColor(0xffffffff);homeConnect.setBackground(rounded(0xff3679e8,12));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(52));lp.topMargin=dp(20);card.addView(homeConnect,lp);
         homeConnect.setOnClickListener(v->{ConnectionProfile p=saved.profile();if(p==null){connectionDialog();return;}host.setText(p.host);port.setText(String.valueOf(p.port));user.setText(p.username);password.setText("");compatibility.setChecked(!p.enhanced);highPerformance.setChecked(p.highPerformance);pipeline.setChecked(p.pipeline);remember.setChecked(true);connect();});
-        Button edit=new Button(this);edit.setAllCaps(false);edit.setText(tr("Connection settings","连接设置"));edit.setOnClickListener(v->connectionDialog());card.addView(edit,new LinearLayout.LayoutParams(-1,dp(48)));home.setVisibility(View.GONE);
+        Button edit=new Button(this);edit.setAllCaps(false);edit.setText(R.string.maclink_settings);edit.setOnClickListener(v->connectionDialog());card.addView(edit,new LinearLayout.LayoutParams(-1,dp(48)));home.setVisibility(View.GONE);
     }
     private DebugLog debugLog;
     private AlertDialog debugDialog,connectionPanel;
@@ -84,13 +84,13 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
         root.addView(texture,new FrameLayout.LayoutParams(-1,-1));
         cursor=new CursorOverlay(this);cursor.setVisibility(View.INVISIBLE);root.addView(cursor,new FrameLayout.LayoutParams(-1,-1));
         cursor.viewport(viewport);
-        status=new TextView(this);status.setTag("native-status");status.setText("Disconnected");status.setVisibility(View.GONE);status.setPadding(20,40,20,12);status.setBackgroundColor(0xcc101b2a);root.addView(status,new FrameLayout.LayoutParams(-1,-2));
+        status=new TextView(this);status.setTag("native-status");status.setText("Disconnected");status.setVisibility(View.GONE);status.setPadding(20,40,20,12);status.setTextColor(0xffffffff);status.setBackgroundColor(0xcc101b2a);root.addView(status,new FrameLayout.LayoutParams(-1,-2));
         pipeline=new android.widget.ToggleButton(this);pipeline.setChecked(true);
         pipeline.setOnCheckedChangeListener((button,enabled)->{
             connection.input(handle->NativeRfb.pipeline(handle,enabled));
             debugLog.add("status","Update request pipeline "+(enabled?"enabled":"disabled")+" for subsequent updates");
         });
-        ViewerControls.attach(this,root,()->(connected?"Connected":"Disconnected")+" · "+Math.round(viewport.zoom()*100)+"%",pipeline::isChecked,()->trackpad!=null&&trackpad.dragLocked(),()->trackpad!=null&&trackpad.direct(),()->keyboardReserved,this::viewerAction);
+        ViewerControls.attach(this,root,()->(connected?tr("Connected","已连接"):tr("Disconnected","未连接"))+" · "+(connection.profile()!=null&&connection.profile().highPerformance?"HPSS · ":"")+Math.round(viewport.zoom()*100)+"%",pipeline::isChecked,()->trackpad!=null&&trackpad.dragLocked(),()->trackpad!=null&&trackpad.direct(),()->keyboardReserved,this::viewerAction);
         trackpad=new NativeTrackpad(getResources().getDisplayMetrics().density,new NativeTrackpad.Output(){
             public void move(float dx,float dy){
                 float scale=Math.max(.01f,viewport.scale());
@@ -149,7 +149,7 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
     }
     private EditText field(String hint,int type){EditText input=new EditText(this);input.setHint(hint);input.setSingleLine();input.setInputType(type);return input;}
     private void connectionDialog(){
-        LinearLayout fields=new LinearLayout(this);fields.setPadding(24,12,24,0);fields.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout fields=new LinearLayout(this);fields.setPadding(dp(24),dp(12),dp(24),0);fields.setOrientation(LinearLayout.VERTICAL);
         for(EditText input:new EditText[]{host,port,user,password}){
             if(input.getParent()!=null)((android.view.ViewGroup)input.getParent()).removeView(input);TextView label=new TextView(this);label.setText(input==host?tr("Host address","主机地址"):input==port?tr("Port","端口"):input==user?tr("Username","用户名"):tr("Password","密码"));fields.addView(label);fields.addView(input);
         }
@@ -162,10 +162,10 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
         }
         if(remember.getParent()!=null)((android.view.ViewGroup)remember.getParent()).removeView(remember);fields.addView(remember);
         TextView note=new TextView(this);note.setText(saved.error()!=null?saved.error():saved.profile()==null?"Login is encrypted on this device when remembered.":"Saved connection · password stored securely");fields.addView(note);
-        if(saved.profile()!=null||saved.error()!=null){Button forget=new Button(this);forget.setText("Forget saved connection");forget.setTag("native-forget-connection");forget.setOnClickListener(view->{
+        if(saved.profile()!=null||saved.error()!=null){Button forget=new Button(this);forget.setText(tr("Forget saved connection","忘记已保存连接"));forget.setTag("native-forget-connection");forget.setOnClickListener(view->new AlertDialog.Builder(this).setMessage(tr("Forget saved credentials?","删除已保存的连接凭据？")).setNegativeButton(tr("Cancel","取消"),null).setPositiveButton(tr("Forget","删除"),(confirm,which)->{
             stop();saved.forget(ok->{note.setText(ok?"Saved connection forgotten":"Could not fully remove saved connection");showHome();});
             password.setText("");password.setHint("Mac password");remember.setChecked(false);forget.setEnabled(false);
-        });fields.addView(forget);}
+        }).show());fields.addView(forget);}
         android.widget.ScrollView content=new android.widget.ScrollView(this);content.addView(fields);
         connectionPanel=new AlertDialog.Builder(this).setTitle(tr("Connect to your Mac","连接 Mac")).setView(content)
             .setMessage(tr("macOS Screen Sharing","macOS 原生屏幕共享")).setCancelable(true)
