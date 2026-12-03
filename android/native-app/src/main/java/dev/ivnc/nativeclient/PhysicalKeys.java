@@ -27,7 +27,7 @@ final class PhysicalKeys {
             case KeyEvent.KEYCODE_ALT_LEFT:case KeyEvent.KEYCODE_ALT_RIGHT:
             case KeyEvent.KEYCODE_META_LEFT:case KeyEvent.KEYCODE_META_RIGHT:return 0;
             default:
-                int c=e.getUnicodeChar(e.getMetaState()&~(KeyEvent.META_CTRL_MASK|KeyEvent.META_ALT_MASK|KeyEvent.META_META_MASK));
+                int c=e.getUnicodeChar(e.getMetaState()&~(KeyEvent.META_CTRL_MASK|KeyEvent.META_ALT_MASK|KeyEvent.META_META_MASK|KeyEvent.META_SHIFT_MASK));
                 if(c<32||c>0x10ffff)return 0;
                 return c<=255?c:0x01000000|c;
         }
