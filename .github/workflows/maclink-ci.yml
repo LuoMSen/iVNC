@@ -35,6 +35,8 @@ jobs:
           sdkmanager --sdk_root="$ANDROID_HOME" 'cmake;3.22.1' < <(yes)
       - name: HP protocol regression
         run: bash scripts/test-hp.sh
+      - name: Input regression
+        run: bash scripts/test-input.sh
       - name: Build debug APK
         run: bash scripts/build-native-client.sh
       - name: Record APK checksum
