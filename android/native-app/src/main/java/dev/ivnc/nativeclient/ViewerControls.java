@@ -1,78 +1,57 @@
-/* Unobtrusive native keyboard, input-mode and menu controls above the desktop. */
 package dev.ivnc.nativeclient;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
-import android.widget.Button;
-import android.widget.FrameLayout;
-import android.widget.PopupMenu;
+import android.view.View;
+import android.widget.*;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
-/** Gives the remote desktop the full viewport while keeping connection and diagnostics accessible. */
 final class ViewerControls {
-    static void immersive(Activity activity){
-        android.view.WindowInsetsController controller=activity.getWindow().getDecorView().getWindowInsetsController();
-        if(controller!=null){controller.hide(android.view.WindowInsets.Type.systemBars());
-            controller.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);}
+    private static int dp(Activity a,int n){return Math.round(n*a.getResources().getDisplayMetrics().density);}
+    private static String tr(Activity a,String en,String cn){return a.getResources().getConfiguration().getLocales().get(0).getLanguage().equals("zh")?cn:en;}
+    static void immersive(Activity a){
+        android.view.WindowInsetsController c=a.getWindow().getDecorView().getWindowInsetsController();
+        if(c!=null){c.hide(android.view.WindowInsets.Type.systemBars());c.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);}
     }
     static void reserved(FrameLayout root,int bottom){
-        android.view.WindowInsets insets=root.getRootWindowInsets();int safe=insets==null?0:insets.getInsets(android.view.WindowInsets.Type.systemBars()).bottom;
-        for(String tag:new String[]{"native-viewer-menu","native-keyboard-button","native-input-mode"}){
-            android.view.View button=root.findViewWithTag(tag);if(button==null)continue;
-            FrameLayout.LayoutParams layout=(FrameLayout.LayoutParams)button.getLayoutParams();int margin=Math.max(safe,bottom)+(int)(12*root.getResources().getDisplayMetrics().density);if(layout.bottomMargin!=margin){layout.bottomMargin=margin;button.setLayoutParams(layout);}
-        }
+        View bar=root.findViewWithTag("maclink-toolbar");if(bar==null)return;
+        android.view.WindowInsets insets=root.getRootWindowInsets();
+        int safe=insets==null?0:insets.getInsets(android.view.WindowInsets.Type.systemBars()|android.view.WindowInsets.Type.displayCutout()).bottom;
+        FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)bar.getLayoutParams();
+        int margin=Math.max(safe,bottom)+Math.round(8*root.getResources().getDisplayMetrics().density);
+        if(lp.bottomMargin!=margin){lp.bottomMargin=margin;bar.setLayoutParams(lp);}
     }
-    static void attach(Activity activity,FrameLayout root,Supplier<String> status,Supplier<Boolean> pipeline,Supplier<Boolean> dragging,Supplier<Boolean> direct,java.util.function.IntSupplier reserved,Consumer<String> action){
-        float density=activity.getResources().getDisplayMetrics().density;
-        Button button=new Button(activity);button.setText("⋮");button.setTextSize(25);button.setTextColor(0xffffffff);
-        button.setPadding(0,0,0,0);button.setAlpha(.65f);button.setContentDescription("Viewer options");button.setTag("native-viewer-menu");
-        GradientDrawable background=new GradientDrawable();background.setColor(0xcc17283b);background.setCornerRadius(100*density);button.setBackground(background);
-        FrameLayout.LayoutParams position=new FrameLayout.LayoutParams((int)(48*density),(int)(48*density),Gravity.BOTTOM|Gravity.END);
-        position.rightMargin=position.bottomMargin=(int)(12*density);root.addView(button,position);
-        button.setOnApplyWindowInsetsListener((view,insets)->{
-            android.graphics.Insets safe=insets.getInsets(android.view.WindowInsets.Type.systemBars()|android.view.WindowInsets.Type.displayCutout());
-            position.rightMargin=safe.right+(int)(12*density);position.bottomMargin=Math.max(safe.bottom,reserved.getAsInt())+(int)(12*density);button.setLayoutParams(position);return insets;
-        });
-        Button keyboard=new Button(activity);keyboard.setText("⌨");keyboard.setTextSize(20);keyboard.setTextColor(0xffffffff);
-        keyboard.setPadding(0,0,0,0);keyboard.setAlpha(.65f);keyboard.setContentDescription("Open keyboard");keyboard.setTag("native-keyboard-button");
-        GradientDrawable keyboardBackground=new GradientDrawable();keyboardBackground.setColor(0xcc17283b);keyboardBackground.setCornerRadius(100*density);keyboard.setBackground(keyboardBackground);
-        FrameLayout.LayoutParams keyboardPosition=new FrameLayout.LayoutParams((int)(48*density),(int)(48*density),Gravity.BOTTOM|Gravity.END);
-        keyboardPosition.rightMargin=(int)(72*density);keyboardPosition.bottomMargin=(int)(12*density);root.addView(keyboard,keyboardPosition);
-        keyboard.setOnApplyWindowInsetsListener((view,insets)->{
-            android.graphics.Insets safe=insets.getInsets(android.view.WindowInsets.Type.systemBars()|android.view.WindowInsets.Type.displayCutout());
-            keyboardPosition.rightMargin=safe.right+(int)(72*density);keyboardPosition.bottomMargin=Math.max(safe.bottom,reserved.getAsInt())+(int)(12*density);keyboard.setLayoutParams(keyboardPosition);return insets;
-        });
-        keyboard.setOnClickListener(view->action.accept("keyboard"));
-        Button mode=new Button(activity);mode.setTextSize(10);mode.setTextColor(0xffffffff);mode.setPadding(0,0,0,0);mode.setAlpha(.65f);mode.setTag("native-input-mode");
-        GradientDrawable modeBackground=new GradientDrawable();modeBackground.setColor(0xcc17283b);modeBackground.setCornerRadius(100*density);mode.setBackground(modeBackground);
-        FrameLayout.LayoutParams modePosition=new FrameLayout.LayoutParams((int)(48*density),(int)(48*density),Gravity.BOTTOM|Gravity.END);
-        modePosition.rightMargin=(int)(132*density);modePosition.bottomMargin=(int)(12*density);root.addView(mode,modePosition);inputMode(mode,direct.get());
-        mode.setOnApplyWindowInsetsListener((view,insets)->{
-            android.graphics.Insets safe=insets.getInsets(android.view.WindowInsets.Type.systemBars()|android.view.WindowInsets.Type.displayCutout());
-            modePosition.rightMargin=safe.right+(int)(132*density);modePosition.bottomMargin=Math.max(safe.bottom,reserved.getAsInt())+(int)(12*density);mode.setLayoutParams(modePosition);return insets;
-        });
-        mode.setOnClickListener(view->{action.accept("input-mode");inputMode(mode,direct.get());});
-        button.setOnClickListener(view->{
-            PopupMenu menu=new PopupMenu(activity,button);
-            menu.getMenu().add(status.get()).setEnabled(false);
-            String[][] items={{"Connection…","connection"},{"Zoom in","zoom-in"},{"Zoom out","zoom-out"},
-                {"Fit desktop","fit"},{"Scroll sensitivity…","scroll"},{"Refresh desktop","refresh"},{"Get Mac clipboard","clipboard-get"},{"Send phone clipboard","clipboard-send"},{"Gesture help","help"},{"Disconnect","disconnect"}};
-            for(int i=0;i<items.length;i++)menu.getMenu().add(0,i,i+1,items[i][0]);
-            menu.getMenu().add(0,300,4,"Drag lock").setCheckable(true).setChecked(dragging.get());
-            android.view.SubMenu advanced=menu.getMenu().addSubMenu(0,200,20,"Diagnostics");
-            advanced.add(0,100,0,"Pipeline updates").setCheckable(true).setChecked(pipeline.get());
-            advanced.add(0,101,1,"Debug log");
-            menu.setOnMenuItemClickListener(item->{
-                int id=item.getItemId();if(id==300){action.accept("drag-lock");return true;}if(id==200)return false;if(id==100)action.accept("pipeline");else if(id==101)action.accept("log");
-                else if(id>=0&&id<items.length)action.accept(items[id][1]);return true;
-            });menu.show();
-        });
+    private static GradientDrawable bg(Activity a,int color,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(a,radius));return d;}
+    private static Button key(Activity a,LinearLayout row,String label,String tag,String desc){
+        Button b=new Button(a);b.setText(label);b.setAllCaps(false);b.setTextSize(14);b.setTextColor(0xfff4f6fa);b.setPadding(dp(a,4),0,dp(a,4),0);b.setMinWidth(0);b.setMinimumWidth(0);b.setBackground(bg(a,0xff303641,12));b.setContentDescription(desc);if(tag!=null)b.setTag(tag);
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(a,52),dp(a,48));lp.setMargins(dp(a,2),0,dp(a,2),0);row.addView(b,lp);return b;
     }
-    private static void inputMode(Button button,boolean direct){
-        button.setText(direct?"TOUCH":"PAD");
-        String description=(direct?"Touch mode. Switch to trackpad mode":"Trackpad mode. Switch to touch mode");
-        button.setContentDescription(description);button.setTooltipText(description);
+    static void attach(Activity a,FrameLayout root,Supplier<String> status,Supplier<Boolean> pipeline,Supplier<Boolean> dragging,Supplier<Boolean> direct,java.util.function.IntSupplier reserved,Consumer<String> action){
+        LinearLayout bar=new LinearLayout(a);bar.setGravity(Gravity.CENTER);bar.setPadding(dp(a,4),dp(a,4),dp(a,4),dp(a,4));bar.setBackground(bg(a,0xe622262e,24));bar.setTag("maclink-toolbar");
+        FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);root.addView(bar,lp);
+        Button mode=key(a,bar,"PAD","native-input-mode","Input mode");
+        Button keyboard=key(a,bar,"⌨","native-keyboard-button",tr(a,"Open keyboard","打开键盘"));
+        Button fit=key(a,bar,"⛶",null,tr(a,"Fit desktop","适应屏幕"));
+        Button menu=key(a,bar,"⋯","native-viewer-menu",tr(a,"Viewer options","远程控制"));
+        Button collapse=key(a,bar,"⌄",null,tr(a,"Collapse toolbar","收起工具栏"));
+        inputMode(mode,direct.get());
+        mode.setOnClickListener(v->{action.accept("input-mode");inputMode(mode,direct.get());});
+        keyboard.setOnClickListener(v->action.accept("keyboard"));fit.setOnClickListener(v->action.accept("fit"));
+        menu.setOnClickListener(v->panel(a,status,pipeline,dragging,action));
+        collapse.setOnClickListener(v->{boolean expand=mode.getVisibility()!=View.VISIBLE;for(View child:new View[]{mode,keyboard,fit,menu})child.setVisibility(expand?View.VISIBLE:View.GONE);collapse.setText(expand?"⌄":"⌃");collapse.setContentDescription(expand?tr(a,"Collapse toolbar","收起工具栏"):tr(a,"Expand toolbar","展开工具栏"));});
+        bar.setOnApplyWindowInsetsListener((v,i)->{reserved(root,reserved.getAsInt());return i;});reserved(root,reserved.getAsInt());
     }
+    private static void panel(Activity a,Supplier<String> status,Supplier<Boolean> pipeline,Supplier<Boolean> dragging,Consumer<String> action){
+        LinearLayout body=new LinearLayout(a);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(a,16),dp(a,8),dp(a,16),dp(a,8));
+        ScrollView scroll=new ScrollView(a);scroll.addView(body);
+        AlertDialog dialog=new AlertDialog.Builder(a).setTitle(tr(a,"Remote controls","远程控制")).setMessage(status.get()).setView(scroll).setNegativeButton(tr(a,"Close","关闭"),null).create();
+        String[][][] groups={{{"Display","显示",""},{"Zoom in","放大","zoom-in"},{"Zoom out","缩小","zoom-out"},{"Fit desktop","适应屏幕","fit"},{"Refresh desktop","刷新桌面","refresh"}},{{"Input","输入",""},{"Drag lock"+(dragging.get()?" ✓":""),"拖拽锁定"+(dragging.get()?" ✓":""),"drag-lock"},{"Scroll sensitivity","滚动灵敏度","scroll"},{"Gesture help","手势帮助","help"}},{{"Clipboard","剪贴板",""},{"Get Mac clipboard","获取 Mac 剪贴板","clipboard-get"},{"Send Pad clipboard","发送 Pad 剪贴板","clipboard-send"}},{{"Connection","连接",""},{"Connection settings","连接设置","connection"},{"Pipeline updates"+(pipeline.get()?" ✓":""),"流水线更新"+(pipeline.get()?" ✓":""),"pipeline"},{"Debug log","调试日志","log"},{"Disconnect","断开连接","disconnect"}}};
+        for(String[][] group:groups){TextView title=new TextView(a);title.setText(tr(a,group[0][0],group[0][1]));title.setTextSize(13);title.setPadding(0,dp(a,12),0,dp(a,4));body.addView(title);
+            for(int i=1;i<group.length;i++){String[] item=group[i];Button b=new Button(a);b.setAllCaps(false);b.setText(tr(a,item[0],item[1]));b.setMinHeight(dp(a,48));body.addView(b);b.setOnClickListener(v->{dialog.dismiss();action.accept(item[2]);});}}
+        dialog.show();
+    }
+    private static void inputMode(Button b,boolean direct){b.setText(direct?"TOUCH":"PAD");b.setTextSize(direct?10:14);b.setContentDescription(direct?"Touch mode. Switch to trackpad mode":"Trackpad mode. Switch to touch mode");}
 }
