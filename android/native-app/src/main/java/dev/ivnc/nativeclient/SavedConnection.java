@@ -47,8 +47,9 @@ final class SavedConnection implements AutoCloseable {
             final boolean saved=success;main.post(()->{if(token==revision){if(!saved)cached=null;result.accept(saved);}});});
     }
     void forget(Consumer<Boolean> result){
-        revision++;cached=null;error=null;autoResume(false);
-        storage.execute(()->{boolean forgotten=store.forget();main.post(()->result.accept(forgotten));});
+        final ConnectionProfile previous=cached;revision++;cached=null;error=null;autoResume(false);
+        storage.execute(()->{boolean ok=store.forget();try{if(previous!=null)for(DeviceStore.Device d:devices.load())if(d.profile.matches(previous.host,previous.port,previous.username))ok=devices.remove(d.id)&&ok;}catch(Exception failure){ok=false;}final boolean forgotten=ok;main.post(()->result.accept(forgotten));});
     }
+    void disableResume(){autoResume(false);}
     @Override public void close(){storage.shutdown();}
 }
