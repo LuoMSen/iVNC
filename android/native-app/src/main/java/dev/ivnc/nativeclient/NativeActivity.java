@@ -210,7 +210,7 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
         ConnectionProfile stored=saved.profile();if(secret.isEmpty()&&stored!=null&&stored.matches(address,selectedPort,username))secret=stored.password;
         if(address.isEmpty()||username.isEmpty()||secret.isEmpty()){status.setText("Enter the Mac address and login");android.widget.Toast.makeText(this,tr("Enter the Mac address and login","请输入主机地址和登录凭据"),android.widget.Toast.LENGTH_SHORT).show();return false;}
         hideHome();password.setText("");releaseMouse();trackpad.cancel();clipboard.ready(false);connected=screenReady=false;haveFramebuffer=false;profileSaved=false;
-        if(!remember.isChecked())saved.forget(ok->{});
+        if(!remember.isChecked())saved.disableResume();
         connection.connect(new ConnectionProfile(address,selectedPort,username,secret,!compatibility.isChecked(),pipeline.isChecked(),remember.isChecked(),highPerformance.isChecked()));return true;
     }
     private void event(String kind,String value){
@@ -227,7 +227,8 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
         if(kind.equals("status")&&value.startsWith("Native standard VNC connected"))connected=true;
         if(kind.equals("error")||(kind.equals("status")&&value.equals("Native connection ended"))){connected=screenReady=false;clipboard.ready(false);trackpad.cancel();cursor.setVisibility(View.INVISIBLE);}
         if(kind.equals("metrics")||kind.equals("protocol"))return;
-        if(kind.equals("error")){if(errorShown)return;errorShown=true;if(!synthetic){keyboardDock.hide();showHome();homeMessage.setText(value);}}
+        if(kind.equals("error")){if(errorShown&&connection.state()!=NativeConnection.State.FAILED)return;errorShown=true;if(!synthetic){keyboardDock.hide();showHome();homeMessage.setText(value);}}
+        else if(kind.equals("status")&&value.startsWith("Reconnecting in ")){errorShown=false;showHome();if(homeMessage!=null)homeMessage.setText(tr(value,"正在等待自动重连 · "+value.substring("Reconnecting in ".length())));}
         else if(kind.equals("status")&&value.startsWith("Connecting")){errorShown=false;hideHome();}
         else if(kind.equals("status")&&errorShown)return;
         status.setVisibility(connected&&screenReady&&!errorShown?View.GONE:View.VISIBLE);
