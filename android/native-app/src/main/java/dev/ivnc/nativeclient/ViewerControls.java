@@ -52,6 +52,7 @@ final class ViewerControls {
         for(String[][] group:groups){TextView title=new TextView(a);title.setText(tr(a,group[0][0],group[0][1]));title.setTextSize(13);title.setPadding(0,dp(a,12),0,dp(a,4));body.addView(title);
             for(int i=1;i<group.length;i++){String[] item=group[i];Button b=new Button(a);b.setAllCaps(false);b.setText(tr(a,item[0],item[1]));b.setMinHeight(dp(a,48));body.addView(b);b.setOnClickListener(v->{dialog.dismiss();action.accept(item[2]);});}}
         dialog.show();
+        android.view.Window w=dialog.getWindow();if(w!=null){boolean landscape=a.getResources().getConfiguration().orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE;w.setGravity(landscape?Gravity.END|Gravity.CENTER_VERTICAL:Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);w.setLayout(Math.min(dp(a,420),a.getResources().getDisplayMetrics().widthPixels-dp(a,24)),Math.min(w.getDecorView().getMeasuredHeight()>0?w.getDecorView().getMeasuredHeight():dp(a,560),a.getResources().getDisplayMetrics().heightPixels-dp(a,48)));}
     }
     private static void inputMode(Button b,boolean direct){b.setText(direct?"TOUCH":"PAD");b.setTextSize(direct?10:14);b.setContentDescription(direct?"Touch mode. Switch to trackpad mode":"Trackpad mode. Switch to touch mode");}
 }
