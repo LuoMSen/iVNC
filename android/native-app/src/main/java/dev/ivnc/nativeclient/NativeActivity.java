@@ -125,7 +125,7 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
         highPerformance=new android.widget.CheckBox(this);highPerformance.setText("High Performance (virtual display)");
         highPerformance.setOnCheckedChangeListener((button,enabled)->{if(enabled)compatibility.setChecked(false);});
         compatibility.setOnCheckedChangeListener((button,enabled)->{if(enabled)highPerformance.setChecked(false);});
-        remember=new android.widget.CheckBox(this);remember.setText("Remember connection securely");remember.setChecked(true);
+        remember=new android.widget.CheckBox(this);remember.setText(tr("Remember connection securely","安全保存连接凭据"));remember.setChecked(true);
         ConnectionProfile stored=saved.profile();
         if(stored!=null){host.setText(stored.host);port.setText(String.valueOf(stored.port));user.setText(stored.username);compatibility.setChecked(!stored.enhanced);pipeline.setChecked(stored.pipeline);highPerformance.setChecked(stored.highPerformance);password.setHint("Saved password");}
         if((!synthetic||getIntent().getBooleanExtra("ivnc.synthetic.autostart",false))&&stored!=null&&saved.autoResume()){profileSaved=true;connection.connect(stored);}
@@ -154,8 +154,12 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
             if(input.getParent()!=null)((android.view.ViewGroup)input.getParent()).removeView(input);TextView label=new TextView(this);label.setText(input==host?tr("Host address","主机地址"):input==port?tr("Port","端口"):input==user?tr("Username","用户名"):tr("Password","密码"));fields.addView(label);fields.addView(input);
         }
         if(compatibility.getParent()!=null)((android.view.ViewGroup)compatibility.getParent()).removeView(compatibility);
-        fields.addView(compatibility);
-        if(highPerformance.getParent()!=null)((android.view.ViewGroup)highPerformance.getParent()).removeView(highPerformance);fields.addView(highPerformance);
+        if(synthetic)fields.addView(compatibility);
+        if(highPerformance.getParent()!=null)((android.view.ViewGroup)highPerformance.getParent()).removeView(highPerformance);if(synthetic)fields.addView(highPerformance);
+        else {
+            TextView modeLabel=new TextView(this);modeLabel.setText(tr("Screen sharing mode","屏幕共享模式"));fields.addView(modeLabel);
+            android.widget.RadioGroup modes=new android.widget.RadioGroup(this);String[] labels={tr("High Performance · virtual display","高性能 · 虚拟显示器"),tr("Standard · enhanced Apple session","标准 · Apple 增强会话"),tr("Compatibility · traditional RFB","兼容 · 传统 RFB")};int[] ids=new int[3];for(int i=0;i<3;i++){android.widget.RadioButton option=new android.widget.RadioButton(this);ids[i]=View.generateViewId();option.setId(ids[i]);option.setText(labels[i]);option.setMinHeight(dp(48));modes.addView(option);}modes.check(ids[highPerformance.isChecked()?0:compatibility.isChecked()?2:1]);modes.setOnCheckedChangeListener((group,id)->{compatibility.setChecked(id==ids[2]);highPerformance.setChecked(id==ids[0]);});fields.addView(modes);
+        }
         if(remember.getParent()!=null)((android.view.ViewGroup)remember.getParent()).removeView(remember);fields.addView(remember);
         TextView note=new TextView(this);note.setText(saved.error()!=null?saved.error():saved.profile()==null?"Login is encrypted on this device when remembered.":"Saved connection · password stored securely");fields.addView(note);
         if(saved.profile()!=null||saved.error()!=null){Button forget=new Button(this);forget.setText("Forget saved connection");forget.setTag("native-forget-connection");forget.setOnClickListener(view->{
@@ -163,19 +167,19 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
             password.setText("");password.setHint("Mac password");remember.setChecked(false);forget.setEnabled(false);
         });fields.addView(forget);}
         android.widget.ScrollView content=new android.widget.ScrollView(this);content.addView(fields);
-        connectionPanel=new AlertDialog.Builder(this).setTitle("Connect to your Mac").setView(content)
-            .setMessage("macOS Screen Sharing · choose Standard or High Performance").setCancelable(true)
-            .setPositiveButton("Connect",(dialog,which)->connect()).setNeutralButton("Disconnect",(dialog,which)->stop())
-            .setNegativeButton("Cancel",null).create();connectionPanel.show();
+        connectionPanel=new AlertDialog.Builder(this).setTitle(tr("Connect to your Mac","连接 Mac")).setView(content)
+            .setMessage(tr("macOS Screen Sharing","macOS 原生屏幕共享")).setCancelable(true)
+            .setPositiveButton(tr("Connect","连接"),(dialog,which)->connect()).setNeutralButton(tr("Disconnect","断开"),(dialog,which)->stop())
+            .setNegativeButton(tr("Cancel","取消"),null).create();connectionPanel.show();
     }
     private void connect(){
         status.setVisibility(View.VISIBLE);
         final int selectedPort;
         try{selectedPort=Integer.parseInt(port.getText().toString());if(selectedPort<1||selectedPort>65535)throw new NumberFormatException();}
-        catch(NumberFormatException invalid){status.setText("Invalid port");return;}
+        catch(NumberFormatException invalid){status.setText("Invalid port");android.widget.Toast.makeText(this,tr("Invalid port","端口无效"),android.widget.Toast.LENGTH_SHORT).show();return;}
         String address=host.getText().toString().trim(),username=user.getText().toString(),secret=password.getText().toString();
         ConnectionProfile stored=saved.profile();if(secret.isEmpty()&&stored!=null&&stored.matches(address,selectedPort,username))secret=stored.password;
-        if(address.isEmpty()||username.isEmpty()||secret.isEmpty()){status.setText("Enter the Mac address and login");return;}
+        if(address.isEmpty()||username.isEmpty()||secret.isEmpty()){status.setText("Enter the Mac address and login");android.widget.Toast.makeText(this,tr("Enter the Mac address and login","请输入主机地址和登录凭据"),android.widget.Toast.LENGTH_SHORT).show();return;}
         hideHome();password.setText("");trackpad.cancel();clipboard.ready(false);connected=screenReady=false;haveFramebuffer=false;profileSaved=false;
         if(!remember.isChecked())saved.forget(ok->{});
         connection.connect(new ConnectionProfile(address,selectedPort,username,secret,!compatibility.isChecked(),pipeline.isChecked(),remember.isChecked(),highPerformance.isChecked()));
@@ -255,7 +259,7 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
         if(keyboardDock!=null)keyboardDock.clear();connected=screenReady=false;touchActive=false;clipboard.ready(false);
         if(trackpad!=null)trackpad.cancel();if(cursor!=null)cursor.setVisibility(View.INVISIBLE);
     }
-    private void stop(){offline();connection.disconnect();saved.autoResume(false);showHome();}
+    private void stop(){if(keyboardDock!=null)keyboardDock.hide();offline();connection.disconnect();saved.autoResume(false);showHome();}
     @Override public void onSurfaceTextureAvailable(SurfaceTexture value,int width,int height){surface=new Surface(value);fit();connection.surface(surface);}
     @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture value){offline();connection.surface(null);surface=null;return true;}
     @Override public void onSurfaceTextureSizeChanged(SurfaceTexture value,int width,int height){fit();}
