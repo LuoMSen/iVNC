@@ -1,0 +1,19 @@
+<resources>
+    <string name="ml_input_unavailable">Input unavailable, busy, or text too long</string>
+    <string name="ml_keyboard_more">More</string>
+    <string name="ml_keyboard_hide">Hide</string>
+    <string name="ml_mode_touch">Touch mode. Switch to trackpad mode</string>
+    <string name="ml_mode_pad">Trackpad mode. Switch to touch mode</string>
+    <string name="ml_debug_title">Native connection log</string>
+    <string name="ml_copy">Copy</string>
+    <string name="ml_clear">Clear</string>
+    <string name="ml_close">Close</string>
+    <string name="ml_saved_password">Saved password</string>
+    <string name="ml_mac_password">Mac password</string>
+    <string name="ml_mac_username">Mac username</string>
+    <string name="ml_mac_address">Mac address</string>
+    <string name="ml_port">Port</string>
+    <string name="ml_connect_first">Connect to your Mac first</string>
+    <string name="ml_log_copied">Debug log copied</string>
+    <string name="ml_save_failed">Connection works, but saving failed</string>
+</resources>
