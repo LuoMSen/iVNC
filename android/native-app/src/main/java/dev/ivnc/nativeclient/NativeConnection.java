@@ -51,7 +51,7 @@ final class NativeConnection implements AutoCloseable {
     private void suspend(){cancelRetry();cancelTimeout();epoch++;started=false;synchronized(lifetime){if(handle!=0)NativeRfb.stop(handle);}}
     private void start(){
         if(!wanted||started||!foreground||surface==null||!surface.isValid()||profile==null)return;
-        cancelRetry();started=true;state=State.CONNECTING;final long token=++epoch;armTimeout(token);final Surface target=surface;final ConnectionProfile selected=profile;
+        cancelRetry();started=true;state=State.CONNECTING;final long token=++epoch;armTimeout(token);events.event("status","Connecting to Mac");final Surface target=surface;final ConnectionProfile selected=profile;
         worker.execute(()->{
             final long session;
             synchronized(lifetime){
@@ -60,7 +60,7 @@ final class NativeConnection implements AutoCloseable {
                     public void event(String kind,String value){main.post(()->{
                         if(token!=epoch||!foreground)return;
                         if(kind.equals("error")&&permanentFailure(value)){wanted=false;state=State.FAILED;cancelTimeout();}
-                        if(kind.equals("frames")){retries=0;state=State.STREAMING;cancelTimeout();}
+                        if(kind.equals("frames")&&wanted){retries=0;state=State.STREAMING;cancelTimeout();}
                         if(kind.equals("status")&&value.equals("Native connection ended")){started=false;events.event(kind,value);retryLater();return;}
                         events.event(kind,value);
                     });}
