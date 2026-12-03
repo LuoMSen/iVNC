@@ -22,6 +22,7 @@ final class DesktopViewport {
     /** Letterbox contacts should not click the closest desktop edge. */
     boolean contains(float screenX,float screenY){return screenX>=left()&&screenY>=top()&&screenX<left()+imageWidth()&&screenY<top()+imageHeight();}
     void reset(){zoom=1;panX=panY=0;}
+    void fill(){float fit=ViewportMath.scale(viewWidth,viewHeight,frameWidth,frameHeight);float cover=Math.max((float)viewWidth/frameWidth,(float)viewHeight/frameHeight);zoom=Math.max(1,Math.min(8,cover/fit));panX=panY=0;clamp();}
     void zoomBy(float factor,float focusX,float focusY){
         float remoteX=(focusX-left())/scale(),remoteY=(focusY-top())/scale();
         zoom=Math.max(1,Math.min(8,zoom*factor));
