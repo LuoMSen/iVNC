@@ -1,0 +1,67 @@
+name: MacLink Android CI
+on:
+  push:
+    branches: [develop, 'feature/**']
+  pull_request:
+    branches: [develop]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: maclink-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: Check runner architecture
+        run: |
+          uname -a
+          test "$(uname -m)" = arm64
+      - name: Bootstrap pinned tools
+        shell: bash
+        run: |
+          # Avoid SIGPIPE from yes when sdkmanager finishes reading.
+          set +o pipefail
+          yes | bash scripts/bootstrap.sh
+      - name: Install native tools
+        shell: bash
+        run: |
+          set +o pipefail
+          yes | bash scripts/bootstrap-native.sh
+          source scripts/env.sh
+          yes | sdkmanager --sdk_root="$ANDROID_HOME" 'cmake;3.22.1'
+      - name: HP protocol regression
+        run: bash scripts/test-hp.sh
+      - name: Build debug APK
+        run: bash scripts/build-native-client.sh
+      - name: Record APK checksum
+        run: |
+          cd android/native-app/build/outputs/apk/debug
+          shasum -a 256 native-app-debug.apk > SHA256SUMS.txt
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: MacLink-debug-${{ github.sha }}
+          path: |
+            android/native-app/build/outputs/apk/debug/native-app-debug.apk
+            android/native-app/build/outputs/apk/debug/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload native build logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-build-logs
+          path: |
+            .dev/native-video/build.log
+            .dev/native-video/install.log
+            .dev/native-video/build/ffbuild/config.log
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
