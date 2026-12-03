@@ -1,0 +1,19 @@
+<resources>
+    <string name="ml_input_unavailable">输入不可用、连接繁忙或文本过长</string>
+    <string name="ml_keyboard_more">更多</string>
+    <string name="ml_keyboard_hide">隐藏</string>
+    <string name="ml_mode_touch">直接触控模式，切换至触控板</string>
+    <string name="ml_mode_pad">触控板模式，切换至直接触控</string>
+    <string name="ml_debug_title">连接调试日志</string>
+    <string name="ml_copy">复制</string>
+    <string name="ml_clear">清空</string>
+    <string name="ml_close">关闭</string>
+    <string name="ml_saved_password">已保存密码</string>
+    <string name="ml_mac_password">Mac 密码</string>
+    <string name="ml_mac_username">Mac 用户名</string>
+    <string name="ml_mac_address">Mac 地址</string>
+    <string name="ml_port">端口</string>
+    <string name="ml_connect_first">请先连接 Mac</string>
+    <string name="ml_log_copied">调试日志已复制</string>
+    <string name="ml_save_failed">连接成功，但保存失败</string>
+</resources>
