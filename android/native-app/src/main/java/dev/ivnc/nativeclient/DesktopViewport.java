@@ -5,8 +5,9 @@ package dev.ivnc.nativeclient;
 final class DesktopViewport {
     private int viewWidth=1,viewHeight=1,frameWidth=1,frameHeight=1;
     private float zoom=1,panX,panY;
+    private boolean filling;
     void resize(int vw,int vh,int fw,int fh){
-        viewWidth=Math.max(1,vw);viewHeight=Math.max(1,vh);frameWidth=Math.max(1,fw);frameHeight=Math.max(1,fh);clamp();
+        viewWidth=Math.max(1,vw);viewHeight=Math.max(1,vh);frameWidth=Math.max(1,fw);frameHeight=Math.max(1,fh);if(filling)fill();else clamp();
     }
     float zoom(){return zoom;}
     float scale(){return ViewportMath.scale(viewWidth,viewHeight,frameWidth,frameHeight)*zoom;}
@@ -21,9 +22,10 @@ final class DesktopViewport {
     float remoteY(float screenY){return Math.max(0,Math.min(frameHeight-1,(screenY-top())/scale()));}
     /** Letterbox contacts should not click the closest desktop edge. */
     boolean contains(float screenX,float screenY){return screenX>=left()&&screenY>=top()&&screenX<left()+imageWidth()&&screenY<top()+imageHeight();}
-    void reset(){zoom=1;panX=panY=0;}
-    void fill(){float fit=ViewportMath.scale(viewWidth,viewHeight,frameWidth,frameHeight);float cover=Math.max((float)viewWidth/frameWidth,(float)viewHeight/frameHeight);zoom=Math.max(1,Math.min(8,cover/fit));panX=panY=0;clamp();}
+    void reset(){filling=false;zoom=1;panX=panY=0;}
+    void fill(){filling=true;float fit=ViewportMath.scale(viewWidth,viewHeight,frameWidth,frameHeight);float cover=Math.max((float)viewWidth/frameWidth,(float)viewHeight/frameHeight);zoom=Math.max(1,Math.min(8,cover/fit));panX=panY=0;clamp();}
     void zoomBy(float factor,float focusX,float focusY){
+        filling=false;
         float remoteX=(focusX-left())/scale(),remoteY=(focusY-top())/scale();
         zoom=Math.max(1,Math.min(8,zoom*factor));
         panX=focusX-remoteX*scale()-(viewWidth-imageWidth())/2;
