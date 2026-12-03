@@ -1,0 +1,1 @@
+<resources><color name="maclink_home">#101216</color><color name="maclink_card">#20242C</color><color name="maclink_text">#F4F6FA</color><color name="maclink_muted">#A7AFBC</color><style name="MacLinkTheme" parent="android:style/Theme.Material.NoActionBar"><item name="android:colorAccent">#80B4FF</item></style></resources>
