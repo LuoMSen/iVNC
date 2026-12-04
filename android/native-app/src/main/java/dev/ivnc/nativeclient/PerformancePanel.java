@@ -24,6 +24,16 @@ final class PerformancePanel {
         for(String item:metrics.split(" ")){int eq=item.indexOf('=');if(eq>0)values.put(item.substring(0,eq),item.substring(eq+1));}
         sampledAt=android.os.SystemClock.elapsedRealtime();refresh();
     }
+    String hud(int width,int height,HpOffer.DisplayRequest request,boolean hp){
+        if(!hp)return "VNC · "+width+" × "+height+"\n"+tr("HPSS metrics unavailable","无 HPSS 性能指标");
+        String backend=values.getOrDefault("hp_backend","—");
+        return "HPSS · "+backend+"\n"+tr("Desktop","桌面")+"  "+width+" × "+height+
+            "\n"+tr("Requested","请求刷新率")+"  "+(request==null?"—":request.hz()+" Hz")+
+            "\n"+tr("Surface posts","画面提交")+"  "+metric("hp_post_fps","FPS")+
+            "\n"+tr("Decode call","解码调用")+"  "+metric("hp_decode_ms","ms")+
+            "\n"+tr("Queue wait","队列等待")+"  "+metric("hp_queue_wait_ms","ms")+
+            "\n"+tr("End-to-end","端到端延迟")+"  —";
+    }
     void reset(){values.clear();sampledAt=0;refresh();}
     boolean showing(){return dialog!=null&&dialog.isShowing();}
     void close(){if(dialog!=null)dialog.dismiss();}
