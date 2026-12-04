@@ -18,7 +18,7 @@ final class PerformancePanel {
     PerformancePanel(Activity activity){this.activity=activity;}
     private String tr(String en,String zh){return activity.getResources().getConfiguration().getLocales().get(0).getLanguage().equals("zh")?zh:en;}
     void update(String metrics){
-        if(!metrics.startsWith("hp_post_fps=")&&!metrics.startsWith("hp_posts=")&&!metrics.startsWith("hp_decode_p95_ms=")&&!metrics.startsWith("hp_post_gap_ms="))return;
+        if(!metrics.startsWith("hp_post_fps=")&&!metrics.startsWith("hp_posts=")&&!metrics.startsWith("hp_decode_p95_ms=")&&!metrics.startsWith("hp_post_gap_ms=")&&!metrics.startsWith("hp_decode_frame_estimate="))return;
         if(metrics.startsWith("hp_post_fps="))values.clear();
         for(String item:metrics.split(" ")){int eq=item.indexOf('=');if(eq>0)values.put(item.substring(0,eq),item.substring(eq+1));}
         sampledAt=android.os.SystemClock.elapsedRealtime();refresh();
@@ -78,6 +78,7 @@ final class PerformancePanel {
         if(sampledAt==0){dialog.update(tr("Waiting for HPSS measurements. Standard VNC does not provide these metrics.","等待 HPSS 性能采样。普通 VNC 不提供这些指标。"));return;}
         dialog.update(tr("Active backend","实际解码后端")+"\n"+metric("hp_backend","")+"\n\n"+tr("Surface submissions","画面提交频率")+"\n"+metric("hp_post_fps","FPS")+"\n\n"+
             tr("Received frame estimate","接收帧率估算")+"\n"+metric("hp_rx_fps","FPS")+"\n\n"+
+            tr("Decode input frame estimate (not output FPS)","产生解码输出的输入帧编号估算（非实际输出帧率）")+"\n"+metric("hp_decode_frame_estimate","FPS")+"\n\n"+
             tr("Received / decoded stripes","接收 / 解码条带")+"\n"+metric("hp_stripes_s","/s")+" / "+metric("hp_decoded_stripes_s","/s")+"\n\n"+
             tr("Mean decode call","平均解码调用")+"\n"+metric("hp_decode_ms","ms")+"\n\n"+
             tr("Mean presentation call","平均提交调用")+"\n"+metric("hp_present_ms","ms")+"\n\n"+
