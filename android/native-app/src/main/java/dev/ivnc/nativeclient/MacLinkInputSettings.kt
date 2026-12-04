@@ -15,8 +15,8 @@ import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-internal object MacLinkInputSettings {
-    @JvmStatic fun show(activity:ComponentActivity,pad:NativeTrackpad){
+object MacLinkInputSettings {
+    @JvmStatic fun show(activity:ComponentActivity,pointer:java.util.function.BiConsumer<Int,Boolean>, scrolling:java.util.function.IntConsumer){
         val prefs=activity.getSharedPreferences("viewer-input",0)
         val zh=activity.resources.configuration.locales[0].language=="zh"
         fun tr(en:String,cn:String)=if(zh)cn else en
@@ -26,7 +26,7 @@ internal object MacLinkInputSettings {
         view.setContent{
             MaterialTheme(colorScheme=darkColorScheme(primary=Color(0xff3679e8),surface=Color(0xff20242c))){
                 var speed by remember{mutableFloatStateOf(prefs.getInt("pointer-speed",100).coerceIn(25,250).toFloat())}
-                var scroll by remember{mutableFloatStateOf(ScrollSettings.savedSpeed(activity).toFloat())}
+                var scroll by remember{mutableFloatStateOf(prefs.getInt("scroll-speed",12).coerceIn(1,24).toFloat())}
                 var accel by remember{mutableStateOf(prefs.getBoolean("pointer-acceleration",false))}
                 Surface(shape=RoundedCornerShape(22.dp)){
                     Column(Modifier.widthIn(max=480.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
@@ -38,10 +38,10 @@ internal object MacLinkInputSettings {
                         Text(tr("Scroll sensitivity","滚动灵敏度")+" · "+scroll.toInt()+"×")
                         Slider(scroll,{scroll=it},valueRange=1f..24f,steps=22)
                         Text(tr("Higher values scroll farther for the same gesture.","数值越大，相同手势滚动距离越远。"),color=Color(0xff9ca8ba))
-                        TextButton(onClick={speed=100f;scroll=NativeTrackpad.DEFAULT_SCROLL_SPEED.toFloat();accel=false}){Text(tr("Restore defaults","恢复默认"))}
+                        TextButton(onClick={speed=100f;scroll=12f;accel=false}){Text(tr("Restore defaults","恢复默认"))}
                         Row(horizontalArrangement=Arrangement.spacedBy(12.dp)){
                             OutlinedButton(onClick={host.dismiss()},modifier=Modifier.weight(1f)){Text(tr("Cancel","取消"))}
-                            Button(onClick={val p=kotlin.math.round(speed).toInt();val s=kotlin.math.round(scroll).toInt();prefs.edit().putInt("pointer-speed",p).putBoolean("pointer-acceleration",accel).putInt("scroll-speed",s).apply();pad.setPointerSpeed(p,accel);pad.setScrollSpeed(s);host.dismiss()},modifier=Modifier.weight(1f)){Text(tr("Save","保存"))}
+                            Button(onClick={val p=kotlin.math.round(speed).toInt();val s=kotlin.math.round(scroll).toInt();prefs.edit().putInt("pointer-speed",p).putBoolean("pointer-acceleration",accel).putInt("scroll-speed",s).apply();pointer.accept(p,accel);scrolling.accept(s);host.dismiss()},modifier=Modifier.weight(1f)){Text(tr("Save","保存"))}
                         }
                     }
                 }
