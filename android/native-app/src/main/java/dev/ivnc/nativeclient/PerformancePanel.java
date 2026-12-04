@@ -76,6 +76,8 @@ final class PerformancePanel {
             tr("Observed queue peak","观测队列峰值")+"\n"+metric("hp_queue_peak","")+"\n\n"+
             tr("Audio packets / payload type","音频包 / 载荷类型")+"\n"+metric("hp_audio_packets","")+" / "+metric("hp_audio_pt","")+"\n\n"+
             tr("Audio late / skipped / overflow","音频过期 / 跳过 / 溢出")+"\n"+metric("hp_audio_late","")+" / "+metric("hp_audio_skipped","")+" / "+metric("hp_audio_overflow","")+"\n\n"+
+            tr("Decoded / written PCM bytes","解码 / 写入 PCM 字节")+"\n"+metric("hp_audio_pcm_bytes","")+" / "+metric("hp_audio_written_bytes","")+"\n\n"+
+            tr("PCM drops / underruns","PCM 丢弃 / 欠载")+"\n"+metric("hp_audio_pcm_drops","")+" / "+metric("hp_audio_underruns","")+"\n\n"+
             tr("Audio decoder starts","音频解码器启动次数")+"\n"+metric("hp_audio_attempts","")+"\n\n"+
             tr("System thermal status","系统热状态")+"\n"+thermal()+"\n\n"+
             tr("Battery temperature (not CPU)","电池温度（非 CPU）")+"\n"+battery()+"\n\n"+
