@@ -288,7 +288,7 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
             case "save-device":{
                 ConnectionProfile p=connection.profile();if(!connected||!screenReady||p==null){android.widget.Toast.makeText(this,tr("Connect first","请先连接设备"),android.widget.Toast.LENGTH_SHORT).show();break;}
                 ConnectionProfile stored=new ConnectionProfile(p.host,p.port,p.username,p.password,p.enhanced,pipeline.isChecked(),true,p.highPerformance);
-                saved.save(stored,ok->{if(ok){remember.setChecked(true);password.setHint(getString(R.string.ml_saved_password));}android.widget.Toast.makeText(this,ok?tr("Device and credentials saved","设备及账号密码已安全保存"):getString(R.string.ml_save_failed),android.widget.Toast.LENGTH_SHORT).show();});break;
+                saved.save(stored,ok->{if(ok){connection.rememberCurrent(stored);remember.setChecked(true);password.setHint(getString(R.string.ml_saved_password));}android.widget.Toast.makeText(this,ok?tr("Device and credentials saved","设备及账号密码已安全保存"):getString(R.string.ml_save_failed),android.widget.Toast.LENGTH_SHORT).show();});break;
             }
             case "clipboard-get":clipboard.request();break;
             case "clipboard-send":clipboard.phone(true);break;
