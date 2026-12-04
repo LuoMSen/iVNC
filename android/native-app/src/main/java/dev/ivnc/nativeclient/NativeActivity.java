@@ -137,7 +137,7 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
     private void refreshHud(){
         if(performanceHud==null)return;
         boolean visible=hudEnabled&&connected&&screenReady;
-        performanceHud.update(visible,visible?performancePanel.hud(width,height,activeRequest,getDisplay()==null?0:getDisplay().getRefreshRate(),connection.profile()!=null&&connection.profile().highPerformance):"");
+        performanceHud.update(visible,visible?performancePanel.hud(width,height,activeRequest,getDisplay()==null?0:getDisplay().getRefreshRate(),connection.profile()!=null&&connection.profile().highPerformance)+(getDisplay()==null?"":"\n"+tr("Pad pixels","平板像素")+"  "+getDisplay().getMode().getPhysicalWidth()+" × "+getDisplay().getMode().getPhysicalHeight())+"\n"+tr("Viewport scale","画面缩放")+"  "+String.format(java.util.Locale.ROOT,"%.3f×",viewport.scale()):"");
     }
     private void performanceSettings(){
         new AlertDialog.Builder(this).setTitle(tr("Display & performance","显示与性能")).setItems(new String[]{tr("Resolution & refresh rate","分辨率与刷新率"),hudEnabled?tr("Hide live HUD","关闭实时性能 HUD"):tr("Show live HUD","开启实时性能 HUD")},(d,i)->viewerAction(new String[]{"display-settings","hud"}[i])).setNegativeButton(tr("Close","关闭"),null).show();
@@ -325,6 +325,22 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
         status.setText(tr("Reconnecting with display settings…","正在应用显示设置并重新连接…"));status.setVisibility(View.VISIBLE);
         connection.connect(new ConnectionProfile(p.host,p.port,p.username,p.password,p.enhanced,pipeline.isChecked(),p.remember,p.highPerformance));
     }
+    private boolean snapshotBusy;
+    private void exportSnapshot(){
+        if(snapshotBusy)return;
+        if(!connected||!screenReady||connection.profile()==null||!connection.profile().highPerformance){android.widget.Toast.makeText(this,tr("Connect HPSS first","请先连接 HPSS"),0).show();return;}
+        snapshotBusy=true;
+        boolean accepted=HighPerformance.requestSnapshot((rgba,w,h)->{
+            if(rgba==null){runOnUiThread(()->{snapshotBusy=false;if(!isDestroyed())android.widget.Toast.makeText(this,tr("No complete frame","暂无完整画面"),0).show();});return;}
+            new Thread(()->{
+                boolean ok=false;
+                try{RawSnapshot.save(getApplicationContext(),rgba,w,h);ok=true;}catch(Exception|OutOfMemoryError ignored){}
+                final boolean saved=ok;
+                runOnUiThread(()->{snapshotBusy=false;if(!isDestroyed())android.widget.Toast.makeText(this,saved?tr("PNG saved to Pictures/MacLink","PNG 已保存到 Pictures/MacLink"):tr("PNG export failed","PNG 导出失败"),1).show();});
+            },"maclink-png").start();
+        });
+        if(!accepted){snapshotBusy=false;android.widget.Toast.makeText(this,tr("Snapshot unavailable","截图暂不可用"),0).show();}
+    }
     private void viewerAction(String action){
         switch(action){
             case "input-mode":trackpad.setDirect(!trackpad.direct());touchActive=false;break;
@@ -391,6 +407,7 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
                 }));dialog.show();break;
             }
             case "hud":hudEnabled=!hudEnabled;getSharedPreferences("maclink-video",0).edit().putBoolean("live-hud",hudEnabled).apply();refreshHud();break;
+            case "snapshot":exportSnapshot();break;
             case "performance":if(performancePanel==null)performancePanel=new PerformancePanel(this);performancePanel.show();break;
             case "log":showDebugLog();break;
             case "pipeline":pipeline.setChecked(!pipeline.isChecked());break;
