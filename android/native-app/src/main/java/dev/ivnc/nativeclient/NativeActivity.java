@@ -269,6 +269,7 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
         if(address.isEmpty()||username.isEmpty()||secret.isEmpty()){status.setText("Enter the Mac address and login");android.widget.Toast.makeText(this,tr("Enter the Mac address and login","请输入主机地址和登录凭据"),android.widget.Toast.LENGTH_SHORT).show();return false;}
         selectedDevice=null;hideHome();password.setText("");releaseMouse();trackpad.cancel();clipboard.ready(false);connected=screenReady=false;haveFramebuffer=false;profileSaved=false;
         if(!remember.isChecked())saved.disableResume();
+        if(composeHome!=null){composeHome.setConnecting(true);showHome();homeMessage.setText(tr("Preparing connection","正在准备连接"));}
         connection.connect(new ConnectionProfile(address,selectedPort,username,secret,!compatibility.isChecked(),pipeline.isChecked(),remember.isChecked(),highPerformance.isChecked()));return true;
     }
     private void event(String kind,String value){
@@ -298,7 +299,7 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
             if(!haveFramebuffer||width!=nextWidth||height!=nextHeight){cursorX=nextWidth/2f;cursorY=nextHeight/2f;viewport.reset();}
             width=nextWidth;height=nextHeight;haveFramebuffer=true;fit();
         }else if(kind.equals("frames")){
-            screenReady=true;if(composeHome!=null)composeHome.setConnecting(false);if(haveFramebuffer)getSharedPreferences("maclink-display",0).edit().putInt("last-remote-width",width).putInt("last-remote-height",height).apply();hideHome();if(connected){cursor.setVisibility(View.VISIBLE);status.setVisibility(View.GONE);}
+            boolean firstFrame=!screenReady;screenReady=true;if(firstFrame&&composeHome!=null)composeHome.setConnecting(false);if(haveFramebuffer)getSharedPreferences("maclink-display",0).edit().putInt("last-remote-width",width).putInt("last-remote-height",height).apply();if(firstFrame)hideHome();if(connected){cursor.setVisibility(View.VISIBLE);status.setVisibility(View.GONE);}
             if(!profileSaved&&connection.profile()!=null){profileSaved=true;ConnectionProfile profile=connection.profile();
                 if(profile.remember){saved.autoResume(true);saved.save(profile,ok->{if(!ok)android.widget.Toast.makeText(this,getString(R.string.ml_save_failed),android.widget.Toast.LENGTH_LONG).show();else password.setHint(getString(R.string.ml_saved_password));});}}
             status.setText((connection.profile()!=null&&connection.profile().highPerformance?"High Performance":"Native Standard")+" · "+value+" Surface posts");
