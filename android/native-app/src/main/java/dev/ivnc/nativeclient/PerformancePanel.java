@@ -89,6 +89,7 @@ final class PerformancePanel {
             tr("Mean / peak packet queue wait","平均 / 峰值队列等待")+"\n"+metric("hp_queue_wait_ms","ms")+" / "+metric("hp_queue_wait_max_ms","ms")+"\n\n"+
             tr("Observed queue peak","观测队列峰值")+"\n"+metric("hp_queue_peak","")+"\n\n"+
             tr("Audio packets / payload type","音频包 / 载荷类型")+"\n"+metric("hp_audio_packets","")+" / "+metric("hp_audio_pt","")+"\n\n"+
+            tr("Audio reorder wait","音频乱序等待")+"\n"+metric("hp_audio_jitter_wait_ms"," ms")+"\n\n"+
             tr("Audio late / skipped / overflow","音频过期 / 跳过 / 溢出")+"\n"+metric("hp_audio_late","")+" / "+metric("hp_audio_skipped","")+" / "+metric("hp_audio_overflow","")+"\n\n"+
             tr("Decoded / written PCM bytes","解码 / 写入 PCM 字节")+"\n"+metric("hp_audio_pcm_bytes","")+" / "+metric("hp_audio_written_bytes","")+"\n\n"+
             tr("PCM drops / underruns","PCM 丢弃 / 欠载")+"\n"+metric("hp_audio_pcm_drops","")+" / "+metric("hp_audio_underruns","")+"\n\n"+
