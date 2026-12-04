@@ -31,7 +31,11 @@ fi
 make -j8 > "$VIDEO_ROOT/build.log" 2>&1
 make install > "$VIDEO_ROOT/install.log" 2>&1
 for lib in avutil avcodec swscale; do cp "$VIDEO_ROOT/install/lib/lib${lib}.so" "$OUT/"; done
-GPU_FLAGS=()
+case "${MACLINK_DECODER_THREADS:-0}" in
+  0|1|2|3|4) ;;
+  *) echo "MACLINK_DECODER_THREADS must be 0 (auto) or 1..4" >&2; exit 2 ;;
+esac
+GPU_FLAGS=(-DMACLINK_DECODER_THREADS="${MACLINK_DECODER_THREADS:-0}")
 case "${MACLINK_EXPERIMENTAL_GPU:-0}" in
   0) ;;
   1) GPU_FLAGS+=(-DMACLINK_EXPERIMENTAL_GPU=1) ;;
