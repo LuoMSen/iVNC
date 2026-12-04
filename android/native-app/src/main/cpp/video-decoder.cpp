@@ -124,7 +124,7 @@ int VideoDecoder::paint(int stripe) {
     return 0;
 }
 
-int VideoDecoder::present() {
+int VideoDecoder::preparePresentation() {
     if (!dirty_) return 0;
     // All regions are required only for initialization. Apple subsequently sends
     // dirty stripes independently; unchanged regions may never arrive again.
@@ -136,6 +136,18 @@ int VideoDecoder::present() {
         memcpy(presentation_.data()+offset,pixels_.data()+offset,size_t(row-first)*width_*4);
         std::fill(changedRows_.begin()+first,changedRows_.begin()+row,false);
     }
+    prepared_=true;
+    dirty_=false;
+    return 1;
+}
+
+int VideoDecoder::present() {
+    preparePresentation();
+    return postPrepared();
+}
+
+int VideoDecoder::postPrepared() {
+    if(!prepared_)return 0;
     if (!window_) return 0; // Keep the completed picture until the TextureView surface is ready.
     // TextureView may resize or replace its surface while the user zooms or switches apps.
     // Reassert stream buffer dimensions and skip transient presentation failures; decoding
@@ -159,7 +171,7 @@ int VideoDecoder::present() {
                 presentation_.data() + size_t(row) * width_ * 4, size_t(width_) * 4);
     }
     if (ANativeWindow_unlockAndPost(window_) != 0) { surfaceWidth_=surfaceHeight_=0; return 0; }
-    dirty_ = false;
+    prepared_ = false;
     return 0x10000;
 }
 
