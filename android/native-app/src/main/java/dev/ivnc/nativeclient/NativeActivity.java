@@ -102,10 +102,11 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
                 case "settings":openComposeSettings();break;
             }
             return kotlin.Unit.INSTANCE;
-        },(w,h,hz,enabled,retina)->{
+        },(w,h,hz,enabled,retina,layout)->{
+            boolean layoutChanged=HpOffer.retinaLayout!=layout;HpOffer.retinaLayout=layout;
             HpOffer.displayRequest=new HpOffer.DisplayRequest(w,h,hz,retina);
-            getSharedPreferences("maclink-display",0).edit().putInt("width",w).putInt("height",h).putInt("hz",hz).putBoolean("retina",retina).apply();
-            hudEnabled=enabled;getSharedPreferences("maclink-video",0).edit().putBoolean("live-hud",enabled).apply();refreshHud();if(connected&&screenReady){hideHome();if(connection.profile()!=null&&connection.profile().highPerformance&&!HpOffer.displayRequest.equals(activeRequest))new AlertDialog.Builder(this).setMessage(tr("Reconnect to apply display settings?","立即重连以应用显示设置？")).setPositiveButton(tr("Reconnect","重连"),(d,i)->quickReconnect()).setNegativeButton(tr("Later","稍后"),null).show();}
+            getSharedPreferences("maclink-display",0).edit().putInt("width",w).putInt("height",h).putInt("hz",hz).putBoolean("retina",retina).putInt("retina-layout",layout).apply();
+            hudEnabled=enabled;getSharedPreferences("maclink-video",0).edit().putBoolean("live-hud",enabled).apply();refreshHud();if(connected&&screenReady){hideHome();if(connection.profile()!=null&&connection.profile().highPerformance&&(layoutChanged||!HpOffer.displayRequest.equals(activeRequest)))new AlertDialog.Builder(this).setMessage(tr("Reconnect to apply display settings?","立即重连以应用显示设置？")).setPositiveButton(tr("Reconnect","重连"),(d,i)->quickReconnect()).setNegativeButton(tr("Later","稍后"),null).show();}
             return kotlin.Unit.INSTANCE;
         });
         composeHome.setSubmitDevice((address,number,username,secret,mode,keep)->{
@@ -123,7 +124,7 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
         int pw=mode==null?getResources().getDisplayMetrics().widthPixels:mode.getPhysicalWidth(),ph=mode==null?getResources().getDisplayMetrics().heightPixels:mode.getPhysicalHeight();
         android.content.SharedPreferences prefs=getSharedPreferences("maclink-display",0);
         composeHome.setDisplayBases(Math.max(pw,ph),Math.min(pw,ph),connected&&haveFramebuffer?width:prefs.getInt("last-remote-width",0),connected&&haveFramebuffer?height:prefs.getInt("last-remote-height",0));
-        composeHome.openSettings(current.width(),current.height(),current.hz(),hudEnabled,current.hiDpi());showHome();
+        composeHome.openSettings(current.width(),current.height(),current.hz(),hudEnabled,current.hiDpi(),HpOffer.retinaLayout);showHome();
     }
     private DebugLog debugLog;
     private AlertDialog debugDialog,connectionPanel;
@@ -150,6 +151,7 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
         android.content.SharedPreferences displayPrefs=getSharedPreferences("maclink-display",0);
+        HpOffer.retinaLayout=Math.max(0,Math.min(2,displayPrefs.getInt("retina-layout",0)));
         try{HpOffer.displayRequest=new HpOffer.DisplayRequest(displayPrefs.getInt("width",1920),displayPrefs.getInt("height",1080),displayPrefs.getInt("hz",60),displayPrefs.getBoolean("retina",false));}
         catch(IllegalArgumentException invalid){HpOffer.displayRequest=new HpOffer.DisplayRequest(1920,1080,60);}
         synthetic=(getApplicationInfo().flags&android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0&&getIntent().getBooleanExtra("ivnc.synthetic",false);
