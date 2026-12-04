@@ -81,9 +81,9 @@ final class PerformancePanel {
             tr("Decode input frame estimate (not output FPS)","产生解码输出的输入帧编号估算（非实际输出帧率）")+"\n"+metric("hp_decode_frame_estimate","FPS")+"\n\n"+
             tr("Received / decoded stripes","接收 / 解码条带")+"\n"+metric("hp_stripes_s","/s")+" / "+metric("hp_decoded_stripes_s","/s")+"\n\n"+
             tr("Mean decode call","平均解码调用")+"\n"+metric("hp_decode_ms","ms")+"\n\n"+
-            tr("Mean presentation call","平均提交调用")+"\n"+metric("hp_present_ms","ms")+"\n\n"+
+            tr("Mean successful presentation call","平均成功提交调用")+"\n"+metric("hp_present_ms","ms")+"\n\n"+
             tr("Decode P95 / P99 / max (stripe call)","解码 P95 / P99 / 最大值（条带调用）")+"\n"+metric("hp_decode_p95_ms","ms")+" / "+metric("hp_decode_p99_ms","ms")+" / "+metric("hp_decode_max_ms","ms")+"\n\n"+
-            tr("Present P95 / P99 / max (call)","提交 P95 / P99 / 最大值（调用）")+"\n"+metric("hp_present_p95_ms","ms")+" / "+metric("hp_present_p99_ms","ms")+" / "+metric("hp_present_max_ms","ms")+"\n\n"+
+            tr("Present P95 / P99 / max (successful call)","提交 P95 / P99 / 最大值（成功调用）")+"\n"+metric("hp_present_p95_ms","ms")+" / "+metric("hp_present_p99_ms","ms")+" / "+metric("hp_present_max_ms","ms")+"\n\n"+
             tr("Post interval mean / max","提交间隔平均 / 最大")+"\n"+metric("hp_post_gap_ms","ms")+" / "+metric("hp_post_gap_max_ms","ms")+"\n\n"+
             tr("Mean absolute deviation from requested interval","提交间隔相对请求周期的平均绝对偏差")+"\n"+metric("hp_post_jitter_ms","ms")+"\n\n"+
             tr("Mean / peak packet queue wait","平均 / 峰值队列等待")+"\n"+metric("hp_queue_wait_ms","ms")+" / "+metric("hp_queue_wait_max_ms","ms")+"\n\n"+
@@ -95,7 +95,8 @@ final class PerformancePanel {
             tr("Audio ingress mean / peak","音频接收排队平均 / 峰值")+"\n"+metric("hp_audio_net_wait_ms","ms")+" / "+metric("hp_audio_net_max_ms","ms")+"\n\n"+
             tr("Audio ingress drops","音频接收队列丢包")+"\n"+metric("hp_audio_net_drops","")+"\n\n"+
             tr("Video capacity / queued packets","视频缓存容量 / 排队包数")+"\n"+metric("hp_video_capacity_mb","MiB")+" / "+metric("hp_queue","")+" / "+metric("hp_video_queue_capacity","")+"\n\n"+
-            tr("Oldest video packet / warning target","最旧视频包等待 / 警告目标")+"\n"+metric("hp_video_oldest_ms","ms")+" / "+metric("hp_video_delay_target_ms","ms")+"\n\n"+
+            tr("Oldest video ingress or decode task / warning target","最旧视频接收包或解码任务 / 警告目标")+"\n"+metric("hp_video_oldest_ms","ms")+" / "+metric("hp_video_delay_target_ms","ms")+"\n\n"+
+            tr("Decode queue tasks / bytes / age / overflows","解码队列任务数 / 字节数 / 等待 / 溢出")+"\n"+metric("hp_decode_queue","")+" / "+metric("hp_decode_queue_bytes","B")+" / "+metric("hp_decode_queue_age_ms","ms")+" / "+metric("hp_decode_queue_overflows","")+"\n\n"+
             tr("Video catch-up / backlog recoveries","视频追帧状态 / 积压恢复次数")+"\n"+metric("hp_video_catchup","")+" / "+metric("hp_video_backlog_recoveries","")+"\n\n"+
             tr("Audio submitted / decoded units","音频输入 / 输出单元")+"\n"+metric("hp_audio_submitted","")+" / "+metric("hp_audio_decoded","")+"\n\n"+
             tr("Audio device pending / RTP clock","音频设备待播放 / RTP 时钟")+"\n"+metric("hp_audio_device_pending_ms","ms")+" / "+metric("hp_audio_clock_hz","Hz")+"\n\n"+
