@@ -30,7 +30,9 @@ file picker. The report contains device and aggregate media diagnostics, recent
 thermal and pacing samples, and no hostnames, usernames, passwords, or keys.
 AudioTrack underruns, stalls and rebuild counts accumulate across playback
 instances during a connection. AAC and AudioTrack ownership stays serialized
-until the previous instance releases its platform resources.
+until the previous instance releases its platform resources. Experimental CPU
+triple buffering can be enabled in **Media buffers** for the next connection.
+The default uses two desktop buffers.
 
 ## Motivation
 

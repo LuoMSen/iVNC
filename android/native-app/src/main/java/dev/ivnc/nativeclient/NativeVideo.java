@@ -18,6 +18,8 @@ final class NativeVideo {
         AVAILABLE = loaded;
     }
     static native long create(int width, int height, int stripes);
+    static native long createConfigured(int width, int height, int stripes, boolean triple);
+    static native int bufferCount(long handle);
     static native void surface(long handle, Surface surface);
     static native int decode(long handle, byte[] data, long timestamp, int stripe);
     /** Decodes a dependent stripe without blocking on a display buffer. */

@@ -23,7 +23,7 @@ final class PerformanceReport {
         "hp_rtp_missing_estimate", "hp_auth_rejects", "hp_decode_errors", "hp_decode_queue",
         "hp_decode_queue_bytes", "hp_decode_queue_age_ms", "hp_decode_queue_overflows",
         "hp_video_oldest_ms", "hp_video_delay_target_ms", "hp_video_catchup",
-        "hp_video_backlog_recoveries", "hp_submit_target_hz", "hp_recoveries",
+        "hp_video_backlog_recoveries", "hp_submit_target_hz", "hp_recoveries", "hp_presentation_buffers",
         "hp_audio_packets", "hp_audio_net_drops", "hp_audio_net_wait_ms",
         "hp_audio_late", "hp_audio_skipped", "hp_audio_overflow", "hp_audio_jitter_wait_ms",
         "hp_audio_buffer_ms", "hp_audio_pcm_queue_ms", "hp_audio_device_pending_ms",

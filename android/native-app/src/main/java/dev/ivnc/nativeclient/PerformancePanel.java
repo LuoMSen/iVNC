@@ -175,6 +175,7 @@ final class PerformancePanel {
             tr("Android display refresh","Android 屏幕刷新率")+"\n"+androidHz()+"\n\n"+
             tr("Surface submissions","画面提交频率")+"\n"+metric("hp_post_fps","FPS")+"\n\n"+
             tr("Complete desktop compositions","完整桌面合成频率")+"\n"+metric("hp_composed_fps","FPS")+"\n\n"+
+            tr("CPU desktop buffers","CPU 桌面缓冲数量")+"\n"+metric("hp_presentation_buffers","")+"\n\n"+
             tr("New TextureView buffers (presentation estimate)","TextureView 新缓冲率（呈现估算）")+"\n"+textureRate()+"\n\n"+
             tr("Physical video presentation FPS","实际屏幕视频呈现帧率")+"\n"+tr("Unknown","未知")+"\n\n"+
             tr("Received frame estimate","接收帧率估算")+"\n"+metric("hp_rx_fps","FPS")+"\n\n"+

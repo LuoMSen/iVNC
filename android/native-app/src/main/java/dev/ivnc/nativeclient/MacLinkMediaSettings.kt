@@ -52,6 +52,7 @@ object MacLinkMediaSettings {
         var delay by remember{mutableIntStateOf(c.videoDelayMs())}
         var audio by remember{mutableIntStateOf(c.audioMs())}
         var adaptive by remember{mutableStateOf(c.adaptive())}
+        var triple by remember{mutableStateOf(c.tripleBuffer())}
         Text(tr("Media buffers","媒体缓存"),fontSize=22.sp)
         val presets=listOf(Triple(8,50,200),Triple(16,100,500),Triple(32,250,1000))
         val labels=listOf(tr("Low latency","低延迟"),tr("Balanced","均衡"),tr("Stable","稳定"))
@@ -70,10 +71,14 @@ object MacLinkMediaSettings {
             Text(tr("Adaptive media buffering","自适应音视频缓冲"),Modifier.weight(1f))
             Switch(adaptive,{adaptive=it})
         }
+        Row(verticalAlignment=Alignment.CenterVertically){
+            Text(tr("Experimental CPU triple buffering","实验性 CPU 三缓冲"),Modifier.weight(1f))
+            Switch(triple,{triple=it})
+        }
         Text(tr("Capacity is not fixed playback delay. Changes apply on next connection.","容量不等于固定播放延迟，下次连接生效。"),color=Color(0xff9ca8ba))
         Row(horizontalArrangement=Arrangement.spacedBy(12.dp)){
             OutlinedButton(onClick={host.dismiss()},modifier=Modifier.weight(1f)){Text(tr("Cancel","取消"))}
-            Button(onClick={MediaBufferSettings.save(activity,MediaBufferSettings.Config(video,delay,audio,adaptive));host.dismiss()},modifier=Modifier.weight(1f)){Text(tr("Save","保存"))}
+            Button(onClick={MediaBufferSettings.save(activity,MediaBufferSettings.Config(video,delay,audio,adaptive,triple));host.dismiss()},modifier=Modifier.weight(1f)){Text(tr("Save","保存"))}
         }
     }
     @JvmStatic fun audio(activity:ComponentActivity)=show(activity){host,tr->

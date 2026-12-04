@@ -9,7 +9,7 @@ extern "C" {
 #include <libavutil/imgutils.h>
 }
 
-VideoDecoder::VideoDecoder(int width, int height, int stripes)
+VideoDecoder::VideoDecoder(int width, int height, int stripes, bool tripleBuffer)
     : width_(width), height_(height), stripes_(stripes) {
     // Limit memory even if a malformed server advertises an unreasonable display.
     if (width < 1 || height < 1 || width > 4096 || height > 4096 ||
@@ -44,6 +44,23 @@ VideoDecoder::VideoDecoder(int width, int height, int stripes)
     } catch (...) {
         av_frame_free(&frame_);
         avcodec_free_context(&codec_);
+        return;
+    }
+    if (tripleBuffer) {
+        try {
+            rowVersion_.resize(height);
+            presentationVersion_.resize(height);
+            standbyVersion_.resize(height);
+            standby_.resize(size_t(width) * height * 4);
+            tripleBuffered_=true;
+            gpuDisabled_.store(true);
+        } catch (...) {
+            // The existing two-buffer path remains available.
+            std::vector<uint8_t>().swap(standby_);
+            std::vector<uint64_t>().swap(rowVersion_);
+            std::vector<uint64_t>().swap(presentationVersion_);
+            std::vector<uint64_t>().swap(standbyVersion_);
+        }
     }
 }
 
@@ -109,6 +126,12 @@ int VideoDecoder::decodePacket(AVPacket* packet,int64_t timestamp,int stripe,boo
         result = ((result & 0xffff) + 1) | (result & 0x10000) | painted;
     }
     if (error != AVERROR(EAGAIN) && error != AVERROR_EOF) return error;
+    if (tripleBuffered_ && !render && (result & 0xffff) && posting_.load() &&
+        !stagedDuringPost_ && dirtyFirst_ < dirtyLast_ &&
+        std::all_of(seen_.begin(),seen_.end(),[](bool seen){return seen;})) {
+        stagePresentation();
+        stagedDuringPost_=true;
+    }
     if (render) { int posted=present(); if(posted<0)return posted; result|=posted; }
     return result;
 }
@@ -147,7 +170,9 @@ int VideoDecoder::paint(int stripe) {
         if (padded) memcpy(pixels_.data() + size_t(y) * width_ * 4, scratch_.data(),
             size_t(height_ - y) * width_ * 4);
         decodedWidth_=frame_->width; decodedHeight_=frame_->height;
-        std::fill(changedRows_.begin()+y,changedRows_.begin()+std::min(height_,y+frame_->height),true);
+        const int bottom=std::min(height_,y+frame_->height);
+        if (tripleBuffered_) std::fill(rowVersion_.begin()+y,rowVersion_.begin()+bottom,++generation_);
+        else std::fill(changedRows_.begin()+y,changedRows_.begin()+bottom,true);
         dirtyFirst_=std::min(dirtyFirst_,y);
         dirtyLast_=std::max(dirtyLast_,std::min(height_,y+frame_->height));
         seen_[stripe] = true;
@@ -162,11 +187,47 @@ int VideoDecoder::paint(int stripe) {
     return 0;
 }
 
+void VideoDecoder::stagePresentation() {
+    if (dirtyFirst_ < dirtyLast_) {
+        VideoTiming::Scope timer(timing_, VideoTiming::CopyDesktop);
+        // Standby and posting buffers may have different row versions after a swap.
+        for (int row=0;row<height_;) {
+            if (standbyVersion_[row]==rowVersion_[row]) { ++row; continue; }
+            const int first=row;
+            while (row<height_ && standbyVersion_[row]!=rowVersion_[row]) {
+                standbyVersion_[row]=rowVersion_[row];
+                ++row;
+            }
+            const size_t offset=size_t(first)*width_*4;
+            memcpy(standby_.data()+offset,pixels_.data()+offset,size_t(row-first)*width_*4);
+        }
+        stagedFresh_=true;
+    } else if (!staged_) {
+        // A replacement Surface can repost the current front buffer.
+        prepared_=true;
+        dirty_=false;
+        return;
+    }
+    staged_=true;
+    dirtyFirst_=height_;dirtyLast_=0;dirty_=false;
+}
+
 int VideoDecoder::preparePresentation() {
-    if (!dirty_) return 0;
+    if (!dirty_ && !staged_) return 0;
     // All regions are required only for initialization. Apple subsequently sends
     // dirty stripes independently; unchanged regions may never arrive again.
     if (!std::all_of(seen_.begin(), seen_.end(), [](bool seen) { return seen; })) return 0;
+    if (tripleBuffered_) {
+        if (dirty_) stagePresentation();
+        stagedDuringPost_=false;
+        if (!staged_) return 0;
+        presentation_.swap(standby_);
+        presentationVersion_.swap(standbyVersion_);
+        prepared_=true;staged_=false;
+        const bool fresh=stagedFresh_;
+        stagedFresh_=false;
+        return fresh ? 1 : 0;
+    }
     const bool fresh = dirtyFirst_ < dirtyLast_;
     if (fresh) {
         VideoTiming::Scope timer(timing_, VideoTiming::CopyDesktop);
@@ -202,6 +263,11 @@ int VideoDecoder::present() {
 int VideoDecoder::postPrepared() {
     if(!prepared_)return 0;
     if (!window_) return 0; // Keep the completed picture until the TextureView surface is ready.
+    struct PostScope {
+        std::atomic<bool>& posting;
+        explicit PostScope(std::atomic<bool>& value) : posting(value) { posting.store(true); }
+        ~PostScope() { posting.store(false); }
+    } postScope(posting_);
     // Experimental GPU presentation: CPU mosaic remains authoritative for fallback.
     // Opt in at build time until device validation is complete.
 #ifdef MACLINK_EXPERIMENTAL_GPU

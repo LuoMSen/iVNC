@@ -15,7 +15,7 @@ extern "C" {
 
 namespace {
 std::mutex registryMutex;
-struct Entry { std::mutex mutex, renderMutex; VideoDecoder decoder; AVBufferPool* packetPool=nullptr; int packetCapacity=0; Entry(int w,int h,int n):decoder(w,h,n){} ~Entry(){av_buffer_pool_uninit(&packetPool);} };
+struct Entry { std::mutex mutex, renderMutex; VideoDecoder decoder; AVBufferPool* packetPool=nullptr; int packetCapacity=0; Entry(int w,int h,int n,bool triple):decoder(w,h,n,triple){} ~Entry(){av_buffer_pool_uninit(&packetPool);} };
 std::unordered_map<jlong,std::shared_ptr<Entry>> registry;
 jlong nextHandle=1;
 // Keep the entry alive after releasing the registry lock.
@@ -26,10 +26,10 @@ std::shared_ptr<Entry> lookup(jlong handle) {
 }
 }
 
-extern "C" JNIEXPORT jlong JNICALL
-Java_dev_ivnc_nativeclient_NativeVideo_create(JNIEnv*, jclass, jint width, jint height, jint stripes) {
+namespace {
+jlong createDecoder(jint width, jint height, jint stripes, bool triple) {
     try {
-        auto decoder=std::make_shared<Entry>(width,height,stripes);
+        auto decoder=std::make_shared<Entry>(width,height,stripes,triple);
         if(!decoder->decoder.valid())return 0;
         std::lock_guard<std::mutex> lock(registryMutex);
         if(nextHandle==INT64_MAX)return 0;
@@ -37,6 +37,20 @@ Java_dev_ivnc_nativeclient_NativeVideo_create(JNIEnv*, jclass, jint width, jint 
         registry.emplace(handle,std::move(decoder));
         return handle;
     } catch (...) { return 0; }
+}
+}
+extern "C" JNIEXPORT jlong JNICALL
+Java_dev_ivnc_nativeclient_NativeVideo_create(JNIEnv*,jclass,jint width,jint height,jint stripes) {
+    return createDecoder(width,height,stripes,false);
+}
+extern "C" JNIEXPORT jlong JNICALL
+Java_dev_ivnc_nativeclient_NativeVideo_createConfigured(JNIEnv*,jclass,jint width,jint height,jint stripes,jboolean triple) {
+    return createDecoder(width,height,stripes,triple==JNI_TRUE);
+}
+extern "C" JNIEXPORT jint JNICALL
+Java_dev_ivnc_nativeclient_NativeVideo_bufferCount(JNIEnv*,jclass,jlong handle) {
+    auto entry=lookup(handle);
+    return entry ? entry->decoder.bufferCount() : 0;
 }
 extern "C" JNIEXPORT void JNICALL
 Java_dev_ivnc_nativeclient_NativeVideo_surface(JNIEnv* env, jclass, jlong handle, jobject surface) {
