@@ -16,7 +16,8 @@ final class HighPerformance implements AutoCloseable {
     private record Datagram(int channel,byte[] bytes,long receivedNs){}
     private final Surface surface;private final NativeRfb.Events events;private final InetAddress peer;
     private final DatagramSocket[] sockets=new DatagramSocket[2];private final int[] ports={5900,5901};
-    private final ArrayBlockingQueue<Datagram> queue=new ArrayBlockingQueue<>(4096);
+    private final MediaBufferSettings.Config buffers=MediaBufferSettings.current;
+    private final ArrayBlockingQueue<Datagram> queue=new ArrayBlockingQueue<>(buffers.videoMb()*512);
     private final ArrayBlockingQueue<Datagram> audioQueue=new ArrayBlockingQueue<>(64);
     private final java.util.concurrent.atomic.AtomicLong audioQueueDrops=new java.util.concurrent.atomic.AtomicLong();
     private long audioWaitNs,audioWaitSamples,audioWaitMaxNs;
@@ -158,7 +159,7 @@ final class HighPerformance implements AutoCloseable {
             if(geometry==null||geometry.length!=6)geometry=new int[6];
             events.event("metrics",String.format(java.util.Locale.ROOT,"hp_post_fps=%.1f hp_stripes_s=%.1f hp_decoded_stripes_s=%.1f hp_decode_ms=%.2f hp_present_ms=%.2f hp_queue_wait_ms=%.2f hp_queue_peak=%d hp_backend=FFmpeg hp_rx_fps=%.1f hp_answer_width=%d hp_answer_height=%d hp_answer_stripes=%d hp_stripe_w=%d hp_stripe_h=%d hp_composite_w=%d hp_composite_h=%d hp_surface_w=%d hp_surface_h=%d",1000.0*(posts-samplePosts)/elapsed,1000.0*(pictures-samplePictures)/elapsed,1000.0*sampleDecoded/elapsed,decodeNs/1000000.0/Math.max(1,decodeCalls),presentNs/1000000.0/Math.max(1,presentCalls),queueWaitNs/1000000.0/Math.max(1,queueSamples),queuePeak,1000.0*receivedFrames.size()/elapsed,answer.width(),answer.height(),answer.stripes(),geometry[0],geometry[1],geometry[2],geometry[3],geometry[4],geometry[5]));
             receivedFrames.clear();sampleAt=time;samplePosts=posts;samplePictures=pictures;sampleDecoded=decodeNs=presentNs=presentCalls=decodeCalls=queueWaitNs=queueSamples=queuePeak=0;
-            events.event("metrics","hp_posts="+posts+" hp_pictures="+pictures+" hp_packets="+packets+" hp_auth_rejects="+authFailures+" hp_queue="+queue.size()+" hp_decode_errors="+decodeErrors+audioMetrics+" hp_queue_drops="+queueDrops.get()+" hp_recoveries="+recoveries+" hp_picture_age_ms="+(time-lastPicture)+" hp_video_age_ms="+(time-lastVideoPacket)+" hp_control_age_ms="+(time-lastVideoControl));}
+            events.event("metrics","hp_posts="+posts+" hp_pictures="+pictures+" hp_packets="+packets+" hp_auth_rejects="+authFailures+" hp_queue="+queue.size()+" hp_decode_errors="+decodeErrors+audioMetrics+" hp_video_capacity_mb="+buffers.videoMb()+" hp_video_queue_capacity="+(queue.size()+queue.remainingCapacity())+" hp_video_delay_target_ms="+buffers.videoDelayMs()+" hp_video_oldest_ms="+(queue.peek()==null?0:Math.max(0,(System.nanoTime()-queue.peek().receivedNs())/1000000))+" hp_queue_drops="+queueDrops.get()+" hp_recoveries="+recoveries+" hp_picture_age_ms="+(time-lastPicture)+" hp_video_age_ms="+(time-lastVideoPacket)+" hp_control_age_ms="+(time-lastVideoControl));}
     }
     private void send(int channel,byte[] plain)throws Exception{byte[] bytes=outgoing[channel].protectRtcp(plain);sockets[channel].send(new DatagramPacket(bytes,bytes.length,peer,ports[channel]));}
     private void clearControl(){byte[] bytes;while((bytes=control.poll())!=null)Arrays.fill(bytes,(byte)0);}
