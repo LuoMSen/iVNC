@@ -20,6 +20,7 @@ final class NativeConnection implements AutoCloseable {
     private long handle;
     private boolean started,wanted,closed;
     private int retries;
+    private long streamingSince;
     enum State { IDLE, CONNECTING, STREAMING, RETRY_WAIT, PAUSED, FAILED }
     private State state=State.IDLE;
     State state(){return state;}
@@ -61,7 +62,8 @@ final class NativeConnection implements AutoCloseable {
                     public void event(String kind,String value){main.post(()->{
                         if(token!=epoch||!foreground)return;
                         if(kind.equals("error")&&permanentFailure(value)){wanted=false;state=State.FAILED;cancelTimeout();}
-                        if(kind.equals("frames")&&wanted){retries=0;state=State.STREAMING;cancelTimeout();}
+                        if(kind.equals("error"))events.event("status","Connection failure: "+value);
+                        if(kind.equals("frames")&&wanted){long now=android.os.SystemClock.elapsedRealtime();if(state!=State.STREAMING)streamingSince=now;if(now-streamingSince>=30000)retries=0;state=State.STREAMING;cancelTimeout();}
                         if(kind.equals("status")&&value.equals("Native connection ended")){started=false;events.event(kind,value);retryLater();return;}
                         events.event(kind,value);
                     });}
