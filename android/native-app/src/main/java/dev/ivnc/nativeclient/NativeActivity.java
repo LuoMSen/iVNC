@@ -201,9 +201,10 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
         remember=new android.widget.CheckBox(this);remember.setText(tr("Remember connection securely","安全保存连接凭据"));remember.setChecked(true);
         ConnectionProfile stored=saved.profile();
         if(stored!=null){host.setText(stored.host);port.setText(String.valueOf(stored.port));user.setText(stored.username);compatibility.setChecked(!stored.enhanced);pipeline.setChecked(stored.pipeline);highPerformance.setChecked(stored.highPerformance);password.setHint(getString(R.string.ml_saved_password));}
-        if((!synthetic||getIntent().getBooleanExtra("ivnc.synthetic.autostart",false))&&stored!=null&&saved.autoResume()){profileSaved=true;connection.connect(stored);}
-        else if(synthetic)connectionDialog();else {createHome(root);showHome();}
-        if(home==null&&!synthetic)createHome(root);
+        // Always expose pre-connection settings on a fresh normal launch.
+        if(!synthetic){createHome(root);showHome();}
+        else if(getIntent().getBooleanExtra("ivnc.synthetic.autostart",false)&&stored!=null&&saved.autoResume()){profileSaved=true;connection.connect(stored);}
+        else connectionDialog();
         if(saved.error()!=null){status.setText(saved.error());status.setVisibility(View.VISIBLE);if(homeMessage!=null)homeMessage.setText(saved.error());}
     }
     private void showDebugLog(){
