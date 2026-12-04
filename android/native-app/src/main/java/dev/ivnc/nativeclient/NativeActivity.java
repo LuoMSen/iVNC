@@ -384,8 +384,8 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
             case "performance":if(performancePanel==null)performancePanel=new PerformancePanel(this);performancePanel.show();break;
             case "log":showDebugLog();break;
             case "pipeline":pipeline.setChecked(!pipeline.isChecked());break;
-            case "pointer-settings":trackpad.cancel();PointerSettings.show(this,trackpad);break;
-            case "scroll":ScrollSettings.show(this,speed->trackpad.setScrollSpeed(speed));break;
+            case "pointer-settings":trackpad.cancel();if(synthetic)PointerSettings.show(this,trackpad);else MacLinkInputSettings.show(this,trackpad);break;
+            case "scroll":trackpad.cancel();if(synthetic)ScrollSettings.show(this,speed->trackpad.setScrollSpeed(speed));else MacLinkInputSettings.show(this,trackpad);break;
             case "disconnect":stop();break;
             case "fit":releaseMouse();trackpad.cancel();viewport.reset();applyViewport();break;
             case "fill":releaseMouse();trackpad.cancel();viewport.fill();applyViewport();break;
