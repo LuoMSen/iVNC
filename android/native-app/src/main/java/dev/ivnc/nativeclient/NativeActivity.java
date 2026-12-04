@@ -140,22 +140,7 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
         boolean visible=hudEnabled&&connected&&screenReady;
         performanceHud.update(visible,visible?performancePanel.hud(width,height,activeRequest,getDisplay()==null?0:getDisplay().getRefreshRate(),connection.profile()!=null&&connection.profile().highPerformance)+(getDisplay()==null?"":"\n"+tr("Pad pixels","平板像素")+"  "+getDisplay().getMode().getPhysicalWidth()+" × "+getDisplay().getMode().getPhysicalHeight())+"\n"+tr("Viewport scale","画面缩放")+"  "+String.format(java.util.Locale.ROOT,"%.3f×",viewport.scale()):"");
     }
-    private void mediaBufferSettings(){
-        MediaBufferSettings.Config c=MediaBufferSettings.current;
-        android.widget.LinearLayout layout=new android.widget.LinearLayout(this);layout.setOrientation(1);layout.setPadding(24,12,24,12);
-        android.widget.Spinner preset=new android.widget.Spinner(this);
-        preset.setAdapter(new android.widget.ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{tr("Custom","自定义"),tr("Low latency","低延迟"),tr("Balanced","均衡"),tr("Stable","稳定")}));
-        layout.addView(preset);
-        android.widget.EditText video=new android.widget.EditText(this),delay=new android.widget.EditText(this),audio=new android.widget.EditText(this);
-        String[] labels={tr("Video capacity (MiB, 4–64)","视频缓存容量 (MiB，4–64)"),tr("Video queue warning target (ms, 20–500)","视频排队警告目标 (ms，20–500)"),tr("Audio capacity (ms, 200–2000)","音频缓存容量 (ms，200–2000)")};
-        android.widget.EditText[] fields={video,delay,audio};int[] initial={c.videoMb(),c.videoDelayMs(),c.audioMs()};
-        for(int i=0;i<3;i++){android.widget.TextView label=new android.widget.TextView(this);label.setText(labels[i]);layout.addView(label);fields[i].setInputType(android.text.InputType.TYPE_CLASS_NUMBER);fields[i].setText(Integer.toString(initial[i]));layout.addView(fields[i]);}
-        android.widget.CheckBox adaptive=new android.widget.CheckBox(this);adaptive.setText(tr("Adaptive media buffering","自适应音视频缓冲"));adaptive.setChecked(c.adaptive());layout.addView(adaptive);
-        preset.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){public void onNothingSelected(android.widget.AdapterView<?> p){}public void onItemSelected(android.widget.AdapterView<?> p,android.view.View v,int i,long id){if(i==0)return;int[][] presets={{8,50,200},{16,100,500},{32,250,1000}};for(int j=0;j<3;j++)fields[j].setText(Integer.toString(presets[i-1][j]));}});
-        android.widget.ScrollView scroll=new android.widget.ScrollView(this);scroll.addView(layout);
-        AlertDialog d=new AlertDialog.Builder(this).setTitle(tr("Media buffers","媒体缓存")).setView(scroll).setNegativeButton(tr("Cancel","取消"),null).setPositiveButton(tr("Save","保存"),null).create();
-        d.setOnShowListener(x->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{try{int m=Integer.parseInt(video.getText().toString()),t=Integer.parseInt(delay.getText().toString()),a=Integer.parseInt(audio.getText().toString());if(m<4||m>64||t<20||t>500||a<200||a>2000)throw new IllegalArgumentException();MediaBufferSettings.save(this,new MediaBufferSettings.Config(m,t,a,adaptive.isChecked()));android.widget.Toast.makeText(this,tr("Applied on next connection","下次连接生效"),android.widget.Toast.LENGTH_SHORT).show();d.dismiss();}catch(IllegalArgumentException e){video.setError(tr("Check all buffer ranges","请检查所有缓存参数范围"));}}));d.show();
-    }
+    private void mediaBufferSettings(){MacLinkMediaSettings.buffers(this);}
     private void performanceSettings(){
         new AlertDialog.Builder(this).setTitle(tr("Display & performance","显示与性能")).setItems(new String[]{tr("Resolution & refresh rate","分辨率与刷新率"),tr("Media buffers","媒体缓存"),hudEnabled?tr("Hide live HUD","关闭实时性能 HUD"):tr("Show live HUD","开启实时性能 HUD")},(d,i)->viewerAction(new String[]{"display-settings","media-buffers","hud"}[i])).setNegativeButton(tr("Close","关闭"),null).show();
     }
@@ -358,15 +343,7 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
         });
         if(!accepted){snapshotBusy=false;android.widget.Toast.makeText(this,tr("Snapshot unavailable","截图暂不可用"),0).show();}
     }
-    private void showAudioSettings(){
-        android.content.SharedPreferences p=getSharedPreferences("maclink-audio",0);
-        android.widget.LinearLayout panel=new android.widget.LinearLayout(this);panel.setOrientation(1);panel.setPadding(24,12,24,12);
-        android.widget.CheckBox mute=new android.widget.CheckBox(this);mute.setText(tr("Mute remote audio","远程声音静音"));mute.setChecked(p.getBoolean("mute",false));panel.addView(mute);
-        android.widget.SeekBar gain=new android.widget.SeekBar(this);gain.setMax(100);gain.setProgress(p.getInt("volume",100));panel.addView(gain);
-        Runnable apply=()->{HpAudioOutput.settings(gain.getProgress(),mute.isChecked());p.edit().putInt("volume",gain.getProgress()).putBoolean("mute",mute.isChecked()).apply();};
-        mute.setOnCheckedChangeListener((b,v)->apply.run());gain.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(android.widget.SeekBar b,int v,boolean user){if(user)apply.run();}public void onStartTrackingTouch(android.widget.SeekBar b){}public void onStopTrackingTouch(android.widget.SeekBar b){}});
-        new AlertDialog.Builder(this).setTitle(tr("Remote audio","远程声音")).setView(panel).setPositiveButton(tr("Close","关闭"),null).show();
-    }
+    private void showAudioSettings(){MacLinkMediaSettings.audio(this);}
     private void viewerAction(String action){
         switch(action){
             case "input-mode":trackpad.setDirect(!trackpad.direct());touchActive=false;break;
