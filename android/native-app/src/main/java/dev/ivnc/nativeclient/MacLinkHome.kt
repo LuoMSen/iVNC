@@ -1,6 +1,9 @@
 package dev.ivnc.nativeclient
 
 import android.content.Context
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -127,6 +130,28 @@ class MacLinkHome(context: Context, private val action: (String) -> Unit, privat
             OutlinedButton(onClick={action("discover")},modifier=Modifier.weight(1f).heightIn(min=48.dp)) { Text(tr("Discover Mac","发现 Mac")) }
         }
     }
+    private fun recommendedPixels(): Pair<Int,Int> {
+        val w=maxOf(padW,padH);val h=minOf(padW,padH)
+        if(w<640||h<480)return 2880 to 1920
+        val factor=minOf(1.0,3840.0/w,2160.0/h,kotlin.math.sqrt(8388608.0/(w.toDouble()*h)))
+        return ((w*factor/2).toInt()*2) to ((h*factor/2).toInt()*2)
+    }
+    @Composable private fun RetinaSize(w:Int,h:Int,label:String,index:Int,modifier:Modifier){
+        val selected=draftW==(w*2).toString()&&draftH==(h*2).toString()
+        val shape=RoundedCornerShape(12.dp)
+        Column(modifier.border(2.dp,if(selected)accent else muted.copy(alpha=.35f),shape).clickable{base(w*2,h*2)}.padding(8.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(6.dp)){
+            Canvas(Modifier.fillMaxWidth().aspectRatio(1.5f)){
+                val x=size.width;val y=size.height
+                drawRoundRect(Color(0xff526b8d),cornerRadius=androidx.compose.ui.geometry.CornerRadius(5.dp.toPx()))
+                drawRect(Color(0xffc5d5e7),size=androidx.compose.ui.geometry.Size(x,y*.09f))
+                val f=1f-index*.13f
+                drawRect(Color(0xffedf1f7),topLeft=androidx.compose.ui.geometry.Offset(x*.12f,y*.2f),size=androidx.compose.ui.geometry.Size(x*.72f*f,y*.58f*f))
+                repeat(4){line->drawRect(Color(0xff8494a8),topLeft=androidx.compose.ui.geometry.Offset(x*.17f,y*(.27f+line*.09f*f)),size=androidx.compose.ui.geometry.Size(x*.48f*f,y*.035f*f))}
+            }
+            Text(label,fontSize=12.sp,color=if(selected)Color(0xff83b5ff) else muted)
+            Text("$w × $h",fontSize=12.sp)
+        }
+    }
     @Composable private fun Settings() {
         Surface(shape=RoundedCornerShape(22.dp),color=card) {
             Column(Modifier.fillMaxWidth().padding(24.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
@@ -135,10 +160,23 @@ class MacLinkHome(context: Context, private val action: (String) -> Unit, privat
                 Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("Retina / HiDPI 2×");Text(tr("High-density 2× rendering","高密度 2× 渲染"),color=muted)};Switch(checked=retina,onCheckedChange={retina=it;error=false})}
                 if(retina){
                     Text(tr("Interface size · 2× rendering","界面大小 · 2× 渲染"),fontSize=18.sp)
-                    listOf(960 to 640,1200 to 800,1440 to 960,1560 to 1040).forEach { p ->
-                        val chosen=draftW==(p.first*2).toString()&&draftH==(p.second*2).toString()
-                        FilterChip(selected=chosen,onClick={base(p.first*2,p.second*2)},label={Text("${p.first} × ${p.second}  ·  ${p.first*2} × ${p.second*2} px")},modifier=Modifier.fillMaxWidth())
+                    val sizes=listOf(960 to 640,1200 to 800,1440 to 960,1560 to 1040)
+                    val labels=listOf(tr("Larger","较大文字"),tr("Medium","适中文字"),tr("Balanced","平衡"),tr("More space","更多空间"))
+                    BoxWithConstraints(Modifier.fillMaxWidth()){
+                        val columns=if(maxWidth<460.dp)2 else 4
+                        Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+                            sizes.indices.chunked(columns).forEach{group->
+                                Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                                    group.forEach{i->RetinaSize(sizes[i].first,sizes[i].second,labels[i],i,Modifier.weight(1f))}
+                                }
+                            }
+                        }
                     }
+                    val recommended=recommendedPixels()
+                    OutlinedButton(onClick={base(recommended.first,recommended.second)},modifier=Modifier.fillMaxWidth()){
+                        Text(tr("Recommended for this Pad","本机推荐")+" · ${recommended.first} × ${recommended.second} px")
+                    }
+                    Text(tr("Requested render pixels","请求渲染像素")+" · $draftW × $draftH")
                     Text(tr("Requested logical size","请求逻辑尺寸")+" · "+(draftW.toIntOrNull()?.div(2)?:0)+" × "+(draftH.toIntOrNull()?.div(2)?:0))
                     Text(tr("Larger UI uses fewer pixels at fixed 2×; arbitrary macOS scaling is not verified.","固定 2× 模式下较大界面仍会减少渲染像素；尚未验证 macOS 任意比例缩放。"),color=muted)
                 }
@@ -151,9 +189,9 @@ class MacLinkHome(context: Context, private val action: (String) -> Unit, privat
                     OutlinedTextField(draftW,{draftW=it;error=false},label={Text(tr("Pixel width","像素宽度"))},modifier=Modifier.weight(1f),singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number))
                     OutlinedTextField(draftH,{draftH=it;error=false},label={Text(tr("Pixel height","像素高度"))},modifier=Modifier.weight(1f),singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number))
                 }
-                if(padW>0&&padH>0) OutlinedButton(onClick={base(padW,padH)},modifier=Modifier.fillMaxWidth()){Text(tr("Pad screen","本机屏幕")+" · $padW × $padH")}
-                if(remoteW>0&&remoteH>0) OutlinedButton(onClick={base(remoteW,remoteH)},modifier=Modifier.fillMaxWidth()){Text(tr("Remote desktop","远程桌面")+" · $remoteW × $remoteH")}
-                OutlinedButton(onClick={val w=draftW.toIntOrNull();val h=draftH.toIntOrNull();if(w!=null&&h!=null&&w in 640..4096&&h in 480..4096&&w.toLong()*h<=8388608L)base(w,h) else error=true},modifier=Modifier.fillMaxWidth()){Text(tr("Use entered size as base","使用输入尺寸作为缩放基准"))}
+                if(!retina&&padW>0&&padH>0) OutlinedButton(onClick={base(padW,padH)},modifier=Modifier.fillMaxWidth()){Text(tr("Pad screen","本机屏幕")+" · $padW × $padH")}
+                if(!retina&&remoteW>0&&remoteH>0) OutlinedButton(onClick={base(remoteW,remoteH)},modifier=Modifier.fillMaxWidth()){Text(tr("Remote desktop","远程桌面")+" · $remoteW × $remoteH")}
+                if(!retina) OutlinedButton(onClick={val w=draftW.toIntOrNull();val h=draftH.toIntOrNull();if(w!=null&&h!=null&&w in 640..4096&&h in 480..4096&&w.toLong()*h<=8388608L)base(w,h) else error=true},modifier=Modifier.fillMaxWidth()){Text(tr("Use entered size as base","使用输入尺寸作为缩放基准"))}
                 if(!retina){Text(tr("Pixel resolution scale","渲染像素缩放")+" · "+scale.toInt()+"%")
                 Slider(value=scale,onValueChange={scale=it;draftW=(kotlin.math.round(baseW*it/200f).toInt()*2).toString();draftH=(kotlin.math.round(baseH*it/200f).toInt()*2).toString();error=false},valueRange=50f..200f)}
                 TextButton(onClick={base(1920,1080);hz=60;retina=false}){Text(tr("Restore defaults","恢复默认"))}
