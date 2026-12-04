@@ -11,6 +11,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -19,10 +20,11 @@ class MacLinkPerformance(activity:Activity){
     private var report by mutableStateOf("")
     fun update(value:String){report=value}
     fun showing()=dialog.isShowing
-    fun close(){dialog.dismiss()}
+    fun close(){if(dialog.isShowing)dialog.dismiss()}
     init{
         val zh=activity.resources.configuration.locales[0].language=="zh"
         val view=ComposeView(dialog.context)
+        view.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
         view.setContent{
             MaterialTheme(colorScheme=darkColorScheme(primary=Color(0xff3679e8),surface=Color(0xff20242c))){
                 Surface(shape=RoundedCornerShape(22.dp)){
@@ -47,6 +49,6 @@ class MacLinkPerformance(activity:Activity){
         dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
         dialog.show()
         val density=activity.resources.displayMetrics.density
-        dialog.window?.setLayout(minOf((520*density).toInt(),activity.resources.displayMetrics.widthPixels-(32*density).toInt()),minOf((680*density).toInt(),activity.resources.displayMetrics.heightPixels-(48*density).toInt()))
+        dialog.window?.setLayout(minOf((520*density).toInt(),(activity.resources.displayMetrics.widthPixels-(32*density).toInt()).coerceAtLeast(1)),minOf((680*density).toInt(),(activity.resources.displayMetrics.heightPixels-(48*density).toInt()).coerceAtLeast(1)))
     }
 }
