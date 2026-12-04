@@ -47,7 +47,8 @@ Java_dev_ivnc_nativeclient_NativeVideo_surface(JNIEnv* env, jclass, jlong handle
     if (decoder) { std::lock_guard<std::mutex> render(entry->renderMutex); decoder->setWindow(surface ? ANativeWindow_fromSurface(env, surface) : nullptr); }
 }
 namespace {
-int decodePacket(JNIEnv* env, jlong handle, jbyteArray data, jlong timestamp, jint stripe, bool render) {
+int decodePacket(JNIEnv* env, jlong handle, jbyteArray data, jlong timestamp, jint stripe, bool render,
+    jint sourceFrame = -1, jintArray output = nullptr) {
     auto entry=lookup(handle);
     std::unique_lock<std::mutex> lock;
     if(entry)lock=std::unique_lock<std::mutex>(entry->mutex);
@@ -70,9 +71,26 @@ int decodePacket(JNIEnv* env, jlong handle, jbyteArray data, jlong timestamp, ji
     int result=0;
     env->GetByteArrayRegion(data,0,size,reinterpret_cast<jbyte*>(packet.data));
     if(env->ExceptionCheck()){av_packet_unref(&packet);return -1;}
-    try { if(render){std::lock_guard<std::mutex> renderLock(entry->renderMutex);result=decoder->decodePacket(&packet,timestamp,stripe,true);}else result=decoder->decodePacket(&packet,timestamp,stripe,false); }
+    constexpr int maxOutputs = 128;
+    int labels[maxOutputs];
+    if (output && env->GetArrayLength(output) < maxOutputs) { av_packet_unref(&packet); return -1; }
+    try {
+        if (render) {
+            std::lock_guard<std::mutex> renderLock(entry->renderMutex);
+            result=decoder->decodePacket(&packet,timestamp,stripe,true);
+        } else {
+            result=decoder->decodePacket(&packet,timestamp,stripe,false,sourceFrame,
+                output ? labels : nullptr, maxOutputs);
+        }
+    }
     catch (...) { result=AVERROR(ENOMEM); }
     av_packet_unref(&packet);
+    if (output && result > 0) {
+        jsize count=std::min(maxOutputs,result & 0xffff);
+        jint values[maxOutputs];
+        for (jsize i=0;i<count;++i) values[i]=labels[i];
+        env->SetIntArrayRegion(output,0,count,values);
+    }
     return result;
 }
 }
@@ -83,8 +101,8 @@ Java_dev_ivnc_nativeclient_NativeVideo_decode(JNIEnv* env, jclass, jlong handle,
 }
 extern "C" JNIEXPORT jint JNICALL
 Java_dev_ivnc_nativeclient_NativeVideo_decodeOnly(JNIEnv* env, jclass, jlong handle,
-    jbyteArray data, jlong timestamp, jint stripe) {
-    return decodePacket(env, handle, data, timestamp, stripe, false);
+    jbyteArray data, jlong timestamp, jint stripe, jint frame, jintArray output) {
+    return decodePacket(env, handle, data, timestamp, stripe, false, frame, output);
 }
 extern "C" JNIEXPORT jint JNICALL
 Java_dev_ivnc_nativeclient_NativeVideo_present(JNIEnv*, jclass, jlong handle) {
@@ -94,9 +112,10 @@ Java_dev_ivnc_nativeclient_NativeVideo_present(JNIEnv*, jclass, jlong handle) {
     auto* decoder=entry?&entry->decoder:nullptr;
     if(!decoder)return -1;
     std::unique_lock<std::mutex> render(entry->renderMutex);
-    decoder->preparePresentation();
+    const bool composed = decoder->preparePresentation() > 0;
     lock.unlock();
-    return decoder->postPrepared();
+    int posted = decoder->postPrepared();
+    return posted < 0 ? posted : posted | (composed ? 0x20000 : 0);
 }
 extern "C" JNIEXPORT void JNICALL
 Java_dev_ivnc_nativeclient_NativeVideo_destroy(JNIEnv*, jclass, jlong handle) {

@@ -15,27 +15,52 @@ final class PerformancePanel {
     private final Map<String,String> values=new HashMap<>();
     private MacLinkPerformance dialog;
     private long sampledAt;
+    private float displayHz,textureFps=Float.NaN;
+    private boolean textureFpsAvailable;
     PerformancePanel(Activity activity){this.activity=activity;}
     private String tr(String en,String zh){return activity.getResources().getConfiguration().getLocales().get(0).getLanguage().equals("zh")?zh:en;}
     void update(String metrics){
-        if(!metrics.startsWith("hp_post_fps=")&&!metrics.startsWith("hp_posts=")&&!metrics.startsWith("hp_decode_p95_ms=")&&!metrics.startsWith("hp_post_gap_ms=")&&!metrics.startsWith("hp_decode_frame_estimate=")&&!metrics.startsWith("hp_queue_wait_max_ms=")&&!metrics.startsWith("hp_video_crypto_ms=")&&!metrics.startsWith("hp_stage_decode_wait_count="))return;
-        if(metrics.startsWith("hp_post_fps="))values.clear();
+        if(!metrics.startsWith("hp_post_fps=")&&!metrics.startsWith("hp_posts=")&&!metrics.startsWith("hp_decode_p95_ms=")&&!metrics.startsWith("hp_post_gap_ms=")&&!metrics.startsWith("hp_decode_frame_estimate=")&&!metrics.startsWith("hp_queue_wait_max_ms=")&&!metrics.startsWith("hp_video_crypto_ms=")&&!metrics.startsWith("hp_stage_decode_wait_count=")&&!metrics.startsWith("hp_requested_hz="))return;
+        if(metrics.startsWith("hp_post_fps=")||metrics.startsWith("hp_requested_hz="))values.clear();
         for(String item:metrics.split(" ")){int eq=item.indexOf('=');if(eq>0)values.put(item.substring(0,eq),item.substring(eq+1));}
-        sampledAt=android.os.SystemClock.elapsedRealtime();refresh();
+        sampledAt=android.os.SystemClock.elapsedRealtime();
     }
-    String hud(int width,int height,HpOffer.DisplayRequest request,float panelHz,boolean hp){
+    void localDisplay(float hz,float fps){
+        displayHz=hz;
+        textureFps=fps;
+        textureFpsAvailable=Float.isFinite(fps);
+    }
+    HpOffer.DisplayRequest sessionRequest(){
+        try{
+            return new HpOffer.DisplayRequest(Integer.parseInt(values.get("hp_requested_w")),
+                Integer.parseInt(values.get("hp_requested_h")),Integer.parseInt(values.get("hp_requested_hz")),
+                "1".equals(values.get("hp_requested_hidpi")));
+        }catch(IllegalArgumentException ignored){return null;}
+    }
+    private String requestedHz(HpOffer.DisplayRequest pending){
+        String value=metric("hp_requested_hz","Hz");
+        return !value.equals("—")||pending==null?value:pending.hz()+" Hz";
+    }
+    private String answerHz(){
+        String value=metric("hp_answer_hz","Hz");
+        return value.equals("—")?tr("Unknown","未知"):value;
+    }
+    private String androidHz(){return displayHz>0?String.format(Locale.ROOT,"%.1f Hz",displayHz):"—";}
+    String textureRate(){return textureFpsAvailable?String.format(Locale.ROOT,"%.1f FPS",textureFps):"—";}
+    String hud(int width,int height,HpOffer.DisplayRequest request,boolean hp){
         if(!hp)return "VNC · "+width+" × "+height+"\n"+tr("HPSS metrics unavailable","无 HPSS 性能指标");
         String backend="FFmpeg";
         return "HPSS · "+backend+(request!=null&&request.hiDpi()?"\n"+tr("HiDPI requested (unverified)","已请求 HiDPI（未确认）")+"\n"+tr("Requested logical size","请求逻辑尺寸")+"  "+request.logicalWidth()+" × "+request.logicalHeight()+"\n"+tr("Requested pixels","请求像素")+"  "+request.width()+" × "+request.height():"")+"\n"+tr("Desktop","桌面")+"  "+width+" × "+height+"\n"+tr("HPSS negotiated video","HPSS 协商视频")+"  "+metric("hp_answer_width","")+" × "+metric("hp_answer_height","")+"\n"+tr("Negotiated stripes","协商条带")+"  "+metric("hp_answer_stripes","")+"\n"+tr("Decoded stripe","解码条带")+"  "+geometry("hp_stripe")+"\n"+tr("Decoded composition","解码合成")+"  "+geometry("hp_composite")+"\n"+tr("Surface buffer","Surface 缓冲区")+"  "+geometry("hp_surface")+
-            "\n"+tr("Requested","请求刷新率")+"  "+(request==null?"—":request.hz()+" Hz")+
-            "\n"+tr("Pad display","平板屏幕")+"  "+(panelHz>0?String.format(Locale.ROOT,"%.1f Hz",panelHz):"—")+
-            "\n"+tr("Received frames","接收帧率")+"  "+metric("hp_rx_fps","FPS")+
+            "\n"+tr("Requested refresh","请求刷新率")+"  "+requestedHz(request)+
+            "\n"+tr("HPSS confirmed refresh","HPSS 确认刷新率")+"  "+answerHz()+
+            "\n"+tr("Android display refresh","Android 屏幕刷新率")+"  "+androidHz()+
+            "\n"+tr("Received FPS estimate","接收帧率估算")+"  "+metric("hp_rx_fps","FPS")+
             "\n"+tr("Surface posts","画面提交")+"  "+metric("hp_post_fps","FPS")+
             "\n"+tr("Decode call","解码调用")+"  "+metric("hp_decode_ms","ms")+
             "\n"+tr("Queue wait","队列等待")+"  "+metric("hp_queue_wait_ms","ms")+
             "\n"+tr("End-to-end","端到端延迟")+"  —\n"+tr("Audio packets / skipped","音频包 / 跳过")+"  "+metric("hp_audio_packets","")+" / "+metric("hp_audio_skipped","");
     }
-    void reset(){values.clear();sampledAt=0;refresh();}
+    void reset(){values.clear();sampledAt=0;localDisplay(0,Float.NaN);refresh();}
     boolean showing(){return dialog!=null&&dialog.showing();}
     void close(){if(dialog!=null)dialog.close();}
     void show(){
@@ -104,9 +129,15 @@ final class PerformancePanel {
     void refresh(){
         if(!showing())return;
         if(sampledAt==0){dialog.update(tr("Waiting for HPSS measurements. Standard VNC does not provide these metrics.","等待 HPSS 性能采样。普通 VNC 不提供这些指标。"));return;}
-        dialog.update(tr("Active backend","实际解码后端")+"\n"+metric("hp_backend","")+"\n\n"+tr("Surface submissions","画面提交频率")+"\n"+metric("hp_post_fps","FPS")+"\n\n"+
+        dialog.update(tr("Active backend","实际解码后端")+"\n"+metric("hp_backend","")+"\n\n"+
+            tr("Requested / HPSS confirmed refresh","请求 / HPSS 确认刷新率")+"\n"+requestedHz(null)+" / "+answerHz()+"\n\n"+
+            tr("Android display refresh","Android 屏幕刷新率")+"\n"+androidHz()+"\n\n"+
+            tr("Surface submissions","画面提交频率")+"\n"+metric("hp_post_fps","FPS")+"\n\n"+
+            tr("Complete desktop compositions","完整桌面合成频率")+"\n"+metric("hp_composed_fps","FPS")+"\n\n"+
+            tr("New TextureView buffers (presentation estimate)","TextureView 新缓冲率（呈现估算）")+"\n"+textureRate()+"\n\n"+
+            tr("Physical video presentation FPS","实际屏幕视频呈现帧率")+"\n"+tr("Unknown","未知")+"\n\n"+
             tr("Received frame estimate","接收帧率估算")+"\n"+metric("hp_rx_fps","FPS")+"\n\n"+
-            tr("Decode input frame estimate (not output FPS)","产生解码输出的输入帧编号估算（非实际输出帧率）")+"\n"+metric("hp_decode_frame_estimate","FPS")+"\n\n"+
+            tr("Decoded frame FPS estimate (output labels)","解码画面帧率估算（输出标签）")+"\n"+metric("hp_decode_frame_estimate","FPS")+"\n\n"+
             tr("Received / decoded stripes","接收 / 解码条带")+"\n"+metric("hp_stripes_s","/s")+" / "+metric("hp_decoded_stripes_s","/s")+"\n\n"+
             tr("RTP crypto / assembly per packet","每包 RTP 解密 / 组装")+"\n"+metric("hp_video_crypto_ms","ms")+" / "+metric("hp_video_assembly_ms","ms")+"\n\n"+
             tr("Mean decode call","平均解码调用")+"\n"+metric("hp_decode_ms","ms")+"\n\n"+

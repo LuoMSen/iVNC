@@ -14,6 +14,14 @@ upload and composition are timed on the CPU side, with EGL swap shown separately
 Stage percentiles use 0.25 ms buckets through 32 ms, with the interval maximum as
 the upper bound for overflow samples.
 
+The HPSS display request carries pixel size, logical size and a refresh target.
+The media Answer currently supplies geometry and stripe count. The panel reports
+HPSS-confirmed refresh as unknown, alongside Android display refresh, estimated
+received and decoded FPS, desktop compositions, and successful Surface posts.
+Unique TextureView buffer timestamps provide a presentation estimate. Android
+FrameMetrics describes the app window and Choreographer describes display ticks,
+so physical video presentation FPS stays unknown.
+
 ## Motivation
 
 I wanted to control my Mac from my Android phone with reliable clipboard sharing,

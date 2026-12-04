@@ -16,6 +16,7 @@ public final class HpProtocolTest {
         fixtures=Path.of(args[0]);
         for(int channel=0;channel<2;channel++)require(Arrays.equals(HpOffer.blob(channel,0x10203040L,0xe000000012345678L),fixture("blob"+channel+".bin")),"Offer protobuf differs from independent reference");
         HpOffer.Answer answer=HpOffer.answer(fixture("answer.bin"));require(answer.width()==32&&answer.height()==32&&answer.stripes()==1&&answer.videoSsrc()==0x10203040L,"Independent answer did not parse");
+        require(answer.refreshHz()==0,"An Answer without a known refresh field must stay unknown");
         Map<String,Object> values=Map.of("data",new byte[]{1,2,3},"mode",7,"text","π display");Map<String,Object> decoded=HpPlist.decode(HpPlist.encode(values));
         require(Arrays.equals((byte[])decoded.get("data"),new byte[]{1,2,3})&&decoded.get("mode").equals(7L)&&decoded.get("text").equals("π display"),"Binary plist types failed");
         byte[] plist=HpPlist.encode(values);for(int n=0;n<plist.length;n++){try{HpPlist.decode(Arrays.copyOf(plist,n));throw new AssertionError("Truncated plist accepted");}catch(RuntimeException expected){}}

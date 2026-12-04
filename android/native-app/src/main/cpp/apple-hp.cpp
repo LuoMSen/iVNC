@@ -38,8 +38,11 @@ bool pollHighPerformance(NativeSession* s){
 }
 bool requestHighPerformanceDisplay(NativeSession* s){
     if(!s->highPerformanceRequested)return true;auto* env=s->env;
-    jclass type=env->FindClass("dev/ivnc/nativeclient/HpOffer");auto bytes=static_cast<jbyteArray>(env->CallStaticObjectMethod(type,env->GetStaticMethodID(type,"virtualDisplay","()[B")));
-    if(env->ExceptionCheck()){env->ExceptionClear();env->DeleteLocalRef(type);return false;}
-    std::vector<uint8_t> packet(env->GetArrayLength(bytes));env->GetByteArrayRegion(bytes,0,packet.size(),reinterpret_cast<jbyte*>(packet.data()));env->DeleteLocalRef(bytes);env->DeleteLocalRef(type);
+    if(!s->media)return false;
+    auto method=env->GetMethodID(s->mediaClass,"virtualDisplay","()[B");
+    if(!method){env->ExceptionClear();return false;}
+    auto bytes=static_cast<jbyteArray>(env->CallObjectMethod(s->media,method));
+    if(env->ExceptionCheck()||!bytes){env->ExceptionClear();return false;}
+    std::vector<uint8_t> packet(env->GetArrayLength(bytes));env->GetByteArrayRegion(bytes,0,packet.size(),reinterpret_cast<jbyte*>(packet.data()));env->DeleteLocalRef(bytes);
     return WriteToRFBServer(s->client,reinterpret_cast<char*>(packet.data()),packet.size());
 }

@@ -33,6 +33,8 @@ final class HpOffer implements AutoCloseable {
     private static byte[] payload(int type,int[] variants,String features,int last){List<Field> fields=new ArrayList<>();fields.add(f(1,type));for(int variant:variants)fields.add(f(2,proto(f(1,1),f(2,variant),f(3,50115),f(4,0))));fields.add(f(3,features));fields.add(f(4,last));return proto(fields.toArray(new Field[0]));}
     record Answer(long audioSsrc,long videoSsrc,int width,int height,int stripes,String audioMetadata){
         Answer(long audioSsrc,long videoSsrc,int width,int height,int stripes){this(audioSsrc,videoSsrc,width,height,stripes,"");}
+        // The known answer fields identify video geometry but supply no refresh rate.
+        int refreshHz(){return 0;}
     }
     static Answer answer(byte[] body)throws Exception{
         if(body.length<18)throw new IllegalArgumentException("HP answer truncated");int audioSize=u16(body,8),videoSize=u16(body,10);if(audioSize==0||videoSize==0||18+audioSize+videoSize>body.length)throw new IllegalArgumentException("HP stream sizes");

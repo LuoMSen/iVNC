@@ -77,14 +77,15 @@ int VideoDecoder::decode(const uint8_t* bytes, int size, int64_t timestamp, int 
     return result;
 }
 
-int VideoDecoder::decodePacket(AVPacket* packet,int64_t timestamp,int stripe,bool render) {
+int VideoDecoder::decodePacket(AVPacket* packet,int64_t timestamp,int stripe,bool render,
+    int sourceFrame,int* outputFrames,std::size_t outputCapacity) {
     if(!codec_||!packet||stripe<0||stripe>=stripes_||packet->size<1||packet->size>4194304)return -1;
     packet->pts = packet->dts = timestamp;
     int error;
     Pending* slot=nullptr;
     for(auto& item:pending_){if(item.used&&item.timestamp==timestamp){slot=&item;break;}if(!item.used&&!slot)slot=&item;}
     if(!slot)return -4;
-    *slot=Pending{timestamp,stripe,true};
+    *slot=Pending{timestamp,stripe,sourceFrame,true};
     {
         VideoTiming::Scope timer(timing_, VideoTiming::SendPacket);
         error = avcodec_send_packet(codec_, packet);
@@ -103,6 +104,8 @@ int VideoDecoder::decodePacket(AVPacket* packet,int64_t timestamp,int stripe,boo
         entry->used=false;
         av_frame_unref(frame_);
         if (painted < 0) return painted;
+        if (outputFrames && std::size_t(result & 0xffff) < outputCapacity)
+            outputFrames[result & 0xffff] = entry->sourceFrame;
         result = ((result & 0xffff) + 1) | (result & 0x10000) | painted;
     }
     if (error != AVERROR(EAGAIN) && error != AVERROR_EOF) return error;
@@ -164,7 +167,8 @@ int VideoDecoder::preparePresentation() {
     // All regions are required only for initialization. Apple subsequently sends
     // dirty stripes independently; unchanged regions may never arrive again.
     if (!std::all_of(seen_.begin(), seen_.end(), [](bool seen) { return seen; })) return 0;
-    if (dirtyFirst_ < dirtyLast_) {
+    const bool fresh = dirtyFirst_ < dirtyLast_;
+    if (fresh) {
         VideoTiming::Scope timer(timing_, VideoTiming::CopyDesktop);
         for(int row=dirtyFirst_;row<dirtyLast_;){
             if(!changedRows_[row]){++row;continue;}
@@ -187,7 +191,7 @@ int VideoDecoder::preparePresentation() {
 #ifdef MACLINK_EXPERIMENTAL_GPU
     if(!gpuDisabled_.load()&&!gpuCaptureFailed_.load())gpuCapture_=true;
 #endif
-    return 1;
+    return fresh ? 1 : 0;
 }
 
 int VideoDecoder::present() {

@@ -23,7 +23,8 @@ public:
     void setWindow(ANativeWindow* window);
     // Low 16 bits count decoded stripes; bit 16 means a complete picture was presented.
     int decode(const uint8_t* bytes, int size, int64_t timestamp, int stripe, bool render = true);
-    int decodePacket(AVPacket* packet, int64_t timestamp, int stripe, bool render);
+    int decodePacket(AVPacket* packet, int64_t timestamp, int stripe, bool render,
+        int sourceFrame = -1, int* outputFrames = nullptr, std::size_t outputCapacity = 0);
     // Posts the latest composition once; unchanged stripes retain their previous pixels.
     int present();
     int preparePresentation();
@@ -58,6 +59,6 @@ private:
     std::vector<bool> seen_;
     std::vector<bool> changedRows_;
     int dirtyFirst_=0, dirtyLast_=0;
-    struct Pending { int64_t timestamp=0; int stripe=0; bool used=false; };
+    struct Pending { int64_t timestamp=0; int stripe=0; int sourceFrame=-1; bool used=false; };
     std::array<Pending,128> pending_{};
 };

@@ -130,7 +130,7 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
     private PerformancePanel performancePanel;
     private MacLinkHud performanceHud;
     private final android.os.Handler hudHandler=new android.os.Handler(android.os.Looper.getMainLooper());
-    private final Runnable hudTick=new Runnable(){public void run(){refreshHud();if(performancePanel!=null)performancePanel.refresh();hudHandler.postDelayed(this,1000);}};
+    private final Runnable hudTick=new Runnable(){public void run(){sampleTextureRate();refreshHud();hudHandler.postDelayed(this,1000);}};
     private boolean hudEnabled;
     private HpOffer.DisplayRequest activeRequest;
     private int requestedModeId=-1;
@@ -162,8 +162,11 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
     private void refreshHud(){
         updateScreenAwake();updateDisplayMode();
         if(performanceHud==null)return;
+        android.view.Display display=getDisplay();
+        performancePanel.localDisplay(display==null?0:display.getRefreshRate(),textureUpdateFps);
+        if(performancePanel.showing())performancePanel.refresh();
         boolean visible=hudEnabled&&connected&&screenReady;
-        performanceHud.update(visible,visible?performancePanel.hud(width,height,activeRequest,getDisplay()==null?0:getDisplay().getRefreshRate(),connection.profile()!=null&&connection.profile().highPerformance)+(getDisplay()==null?"":"\n"+tr("Pad pixels","平板像素")+"  "+getDisplay().getMode().getPhysicalWidth()+" × "+getDisplay().getMode().getPhysicalHeight())+"\n"+tr("Texture updates (not display FPS)","纹理更新（非屏幕实际帧率）")+"  "+textureRate()+"\n"+tr("Viewport scale","画面缩放")+"  "+String.format(java.util.Locale.ROOT,"%.3f×",viewport.scale()):"");
+        performanceHud.update(visible,visible?performancePanel.hud(width,height,activeRequest,connection.profile()!=null&&connection.profile().highPerformance)+(getDisplay()==null?"":"\n"+tr("Pad pixels","平板像素")+"  "+getDisplay().getMode().getPhysicalWidth()+" × "+getDisplay().getMode().getPhysicalHeight())+"\n"+tr("TextureView buffer FPS estimate","TextureView 缓冲帧率估算")+"  "+performancePanel.textureRate()+"\n"+tr("Viewport scale","画面缩放")+"  "+String.format(java.util.Locale.ROOT,"%.3f×",viewport.scale()):"");
     }
     private void mediaBufferSettings(){MacLinkMediaSettings.buffers(this);}
     private void performanceSettings(){
@@ -322,8 +325,15 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
         if(kind.equals("error")&&NativeConnection.permanentFailure(value))saved.autoResume(false);
         debugLog.add(kind,kind.equals("metrics")?value+" "+renderer.counters():value);
         if(kind.equals("status")&&value.startsWith("Native standard VNC connected"))connected=true;
-        if(kind.equals("error")||(kind.equals("status")&&value.equals("Native connection ended"))){connected=screenReady=false;clipboard.ready(false);trackpad.cancel();cursor.setVisibility(View.INVISIBLE);refreshHud();}
-        if(kind.equals("metrics")){if(performancePanel!=null)performancePanel.update(value);refreshHud();return;}
+        if(kind.equals("error")||(kind.equals("status")&&value.equals("Native connection ended"))){connected=screenReady=false;resetTextureRate();clipboard.ready(false);trackpad.cancel();cursor.setVisibility(View.INVISIBLE);refreshHud();}
+        if(kind.equals("metrics")){
+            performancePanel.update(value);
+            if(value.startsWith("hp_requested_hz=")){
+                HpOffer.DisplayRequest sent=performancePanel.sessionRequest();
+                if(sent!=null)activeRequest=sent;
+            }
+            refreshHud();return;
+        }
         if(performancePanel!=null&&(kind.equals("error")||(kind.equals("status")&&(value.startsWith("Connecting")||value.equals("Native connection ended")))))performancePanel.reset();
         if(kind.equals("protocol"))return;
         if(kind.equals("error")){if(errorShown&&connection.state()!=NativeConnection.State.FAILED)return;errorShown=true;if(!synthetic){keyboardDock.hide();if(composeHome!=null)composeHome.setConnecting(false);showHome();homeMessage.setText(value);}}
@@ -520,30 +530,38 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
     private void pointer(int buttons){lastLocalPointerAt=android.os.SystemClock.uptimeMillis();if(trackpad==null||!trackpad.direct())viewport.follow(cursorX,cursorY);applyViewport();connection.input(handle->NativeRfb.pointer(handle,(int)cursorX,(int)cursorY,buttons));}
     private void offline(){if(composeViewer!=null)composeViewer.closePanel();
         releaseMouse();ignoreTouch=false;if(performancePanel!=null)performancePanel.reset();
-        if(keyboardDock!=null)keyboardDock.hide();connected=screenReady=false;textureSampleAt=0;textureUpdates=0;textureUpdateFps=0;refreshHud();touchActive=false;clipboard.ready(false);
+        if(keyboardDock!=null)keyboardDock.hide();connected=screenReady=false;resetTextureRate();refreshHud();touchActive=false;clipboard.ready(false);
         if(trackpad!=null)trackpad.cancel();if(cursor!=null)cursor.setVisibility(View.INVISIBLE);
     }
     private void stop(){if(keyboardDock!=null)keyboardDock.hide();offline();connection.disconnect();saved.autoResume(false);if(composeHome!=null){composeHome.setConnecting(false);composeHome.closeEditor();}showHome();if(homeMessage!=null)homeMessage.setText("");}
     @Override public void onSurfaceTextureAvailable(SurfaceTexture value,int width,int height){surface=new Surface(value);fit();updateDisplayMode();connection.surface(surface);}
     @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture value){debugLog.add("status","Texture surface destroyed");offline();connection.surface(null);surface=null;ratedSurface=null;requestedSurfaceHz=-1;return true;}
     @Override public void onSurfaceTextureSizeChanged(SurfaceTexture value,int width,int height){fit();}
-    private long textureSampleAt;
+    private long textureSampleAt,lastTextureTimestamp;
     private int textureUpdates;
-    private float textureUpdateFps;
-    @Override public void onSurfaceTextureUpdated(SurfaceTexture value){
-        if(!connected||!screenReady||!resumed){textureSampleAt=0;textureUpdates=0;textureUpdateFps=0;return;}
-        long now=android.os.SystemClock.elapsedRealtime();
-        if(textureSampleAt==0){textureSampleAt=now;textureUpdates=0;return;}
-        textureUpdates++;
-        long elapsed=now-textureSampleAt;
-        if(elapsed>=1000){textureUpdateFps=1000f*textureUpdates/elapsed;textureUpdates=0;textureSampleAt=now;}
+    private float textureUpdateFps=Float.NaN;
+    private void resetTextureRate(){
+        textureSampleAt=lastTextureTimestamp=0;textureUpdates=0;textureUpdateFps=Float.NaN;
     }
-    private String textureRate(){
-        return textureSampleAt==0||android.os.SystemClock.elapsedRealtime()-textureSampleAt>2000?"—":String.format(java.util.Locale.ROOT,"%.1f FPS",textureUpdateFps);
+    private void sampleTextureRate(){
+        if(textureSampleAt==0)return;
+        long elapsed=android.os.SystemClock.elapsedRealtime()-textureSampleAt;
+        if(elapsed<1000)return;
+        textureUpdateFps=1000f*textureUpdates/elapsed;
+        textureSampleAt+=elapsed;
+        textureUpdates=0;
+    }
+    @Override public void onSurfaceTextureUpdated(SurfaceTexture value){
+        if(!connected||!screenReady||!resumed)return;
+        long timestamp=value.getTimestamp();
+        if(timestamp==0||timestamp==lastTextureTimestamp)return;
+        lastTextureTimestamp=timestamp;
+        if(textureSampleAt==0)textureSampleAt=android.os.SystemClock.elapsedRealtime();
+        textureUpdates++;
     }
     @Override public void onWindowFocusChanged(boolean focused){super.onWindowFocusChanged(focused);if(focused)ViewerControls.immersive(this);else {releaseMouse();if(trackpad!=null)trackpad.cancel();touchActive=false;if(keyboardDock!=null)keyboardDock.stopRepeating();}if(clipboard!=null)clipboard.focus(focused&&resumed);}
     @Override protected void onResume(){super.onResume();hudHandler.removeCallbacks(hudTick);hudHandler.post(hudTick);resumed=true;clipboard.focus(hasWindowFocus());connection.foreground(true);updateScreenAwake();}
-    @Override protected void onPause(){hudHandler.removeCallbacks(hudTick);resumed=false;updateDisplayMode();clipboard.focus(false);releaseMouse();if(trackpad!=null)trackpad.cancel();touchActive=false;if(keyboardDock!=null)keyboardDock.stopRepeating();super.onPause();}
+    @Override protected void onPause(){hudHandler.removeCallbacks(hudTick);resumed=false;resetTextureRate();updateDisplayMode();clipboard.focus(false);releaseMouse();if(trackpad!=null)trackpad.cancel();touchActive=false;if(keyboardDock!=null)keyboardDock.stopRepeating();super.onPause();}
     @Override protected void onStop(){debugLog.add("status","Activity stopped; suspending connection");offline();connection.foreground(false);getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);super.onStop();}
     @Override protected void onDestroy(){hudHandler.removeCallbacks(hudTick);if(performancePanel!=null)performancePanel.close();connection.close();saved.close();super.onDestroy();}
 }
