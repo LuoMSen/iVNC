@@ -5,13 +5,17 @@
 #include <new>
 #include <cstdint>
 #include <cerrno>
+#include <cstring>
+extern "C" {
+#include <libavutil/buffer.h>
+}
 #include <mutex>
 #include <memory>
 #include <unordered_map>
 
 namespace {
 std::mutex registryMutex;
-struct Entry { std::mutex mutex, renderMutex; VideoDecoder decoder; Entry(int w,int h,int n):decoder(w,h,n){} };
+struct Entry { std::mutex mutex, renderMutex; VideoDecoder decoder; AVBufferPool* packetPool=nullptr; int packetCapacity=0; Entry(int w,int h,int n):decoder(w,h,n){} ~Entry(){av_buffer_pool_uninit(&packetPool);} };
 std::unordered_map<jlong,std::shared_ptr<Entry>> registry;
 jlong nextHandle=1;
 // Keep the entry alive after releasing the registry lock.
@@ -52,8 +56,18 @@ int decodePacket(JNIEnv* env, jlong handle, jbyteArray data, jlong timestamp, ji
     int size = env->GetArrayLength(data);
     if (size < 1 || size > 4194304) return -1;
     AVPacket packet{};
-    int result=av_new_packet(&packet,size);
-    if(result<0)return result;
+    // Pool ref-counted buffers; FFmpeg may retain a reference after send_packet.
+    int capacity=4096;while(capacity<size)capacity*=2;
+    if(!entry->packetPool||entry->packetCapacity<capacity){
+        AVBufferPool* next=av_buffer_pool_init(capacity+AV_INPUT_BUFFER_PADDING_SIZE,nullptr);
+        if(!next)return AVERROR(ENOMEM);
+        av_buffer_pool_uninit(&entry->packetPool);entry->packetPool=next;entry->packetCapacity=capacity;
+    }
+    packet.buf=av_buffer_pool_get(entry->packetPool);
+    if(!packet.buf)return AVERROR(ENOMEM);
+    packet.data=packet.buf->data;packet.size=size;
+    memset(packet.data+size,0,AV_INPUT_BUFFER_PADDING_SIZE);
+    int result=0;
     env->GetByteArrayRegion(data,0,size,reinterpret_cast<jbyte*>(packet.data));
     if(env->ExceptionCheck()){av_packet_unref(&packet);return -1;}
     try { if(render){std::lock_guard<std::mutex> renderLock(entry->renderMutex);result=decoder->decodePacket(&packet,timestamp,stripe,true);}else result=decoder->decodePacket(&packet,timestamp,stripe,false); }
