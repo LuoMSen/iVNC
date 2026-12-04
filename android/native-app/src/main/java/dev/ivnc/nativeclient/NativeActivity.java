@@ -48,8 +48,10 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
     private android.graphics.drawable.GradientDrawable rounded(int color,int radius){android.graphics.drawable.GradientDrawable d=new android.graphics.drawable.GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));return d;}
     private TextView homeText(String value,int size,int color){TextView t=new TextView(this);t.setText(value);t.setTextSize(size);t.setTextColor(color);return t;}
     private void showHome(){if(home==null||synthetic)return;ConnectionProfile p=saved.profile();homeDevice.setText(p==null?tr("No saved Mac","尚未保存 Mac"):tr("Saved Mac","已保存的 Mac")+" · "+(p.highPerformance?tr("High Performance","高性能模式"):p.enhanced?tr("Standard","标准模式"):tr("Compatibility","兼容模式")));homeConnect.setText(p==null?getString(R.string.maclink_add):getString(R.string.maclink_connect));home.setVisibility(View.VISIBLE);}
+    private ConnectionProfile selectedDevice;
     private void loadDevice(ConnectionProfile p){
-        host.setText(p.host);port.setText(String.valueOf(p.port));user.setText(p.username);password.setText(p.password);
+        selectedDevice=p;
+        host.setText(p.host);port.setText(String.valueOf(p.port));user.setText(p.username);password.setText("");password.setHint(getString(R.string.ml_saved_password));
         compatibility.setChecked(!p.enhanced);highPerformance.setChecked(p.highPerformance);pipeline.setChecked(p.pipeline);remember.setChecked(true);
     }
     private void deviceList(){
@@ -64,7 +66,7 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
                     else if(action==1){loadDevice(device.profile);connectionDialog();}
                     else new AlertDialog.Builder(this).setMessage(tr("Remove this saved Mac?","删除这台 Mac 的保存凭据？")).setNegativeButton(tr("Cancel","取消"),null).setPositiveButton(tr("Remove","删除"),(confirm,w)->saved.removeDevice(device,ok->{showHome();if(!ok)android.widget.Toast.makeText(this,tr("Removal failed","删除失败"),android.widget.Toast.LENGTH_LONG).show();})).show();
                 }).show();
-            }).setPositiveButton(tr("Add Mac","添加 Mac"),(d,w)->{host.setText("");port.setText("5900");user.setText("");password.setText("");password.setHint(getString(R.string.ml_mac_password));connectionDialog();}).setNegativeButton(tr("Close","关闭"),null).show();
+            }).setPositiveButton(tr("Add Mac","添加 Mac"),(d,w)->{selectedDevice=null;host.setText("");port.setText("5900");user.setText("");password.setText("");password.setHint(getString(R.string.ml_mac_password));connectionDialog();}).setNegativeButton(tr("Close","关闭"),null).show();
         });
     }
     private void hideHome(){if(home!=null){home.setVisibility(View.GONE);homeMessage.setText("");}}
@@ -76,9 +78,9 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
         home.addOnLayoutChangeListener((v,l,t,right,b,ol,ot,or,ob)->{int available=Math.max(1,right-l-dp(48));int target=Math.min(dp(440),available);android.view.ViewGroup.LayoutParams params=homeCard.getLayoutParams();if(params.width!=target){params.width=target;homeCard.setLayoutParams(params);}});
         card.addView(homeText(getString(R.string.app_name),28,getColor(R.color.maclink_text)));TextView subtitle=homeText(tr("Local Mac screen sharing","局域网 · Mac 原生屏幕共享"),14,getColor(R.color.maclink_muted));subtitle.setPadding(0,dp(8),0,dp(24));card.addView(subtitle);
         homeDevice=homeText("",18,getColor(R.color.maclink_text));card.addView(homeDevice);homeMessage=homeText("",14,getColor(R.color.maclink_muted));homeMessage.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);card.addView(homeMessage);homeConnect=new Button(this);homeConnect.setAllCaps(false);homeConnect.setTextColor(0xffffffff);homeConnect.setBackground(rounded(0xff3679e8,12));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(52));lp.topMargin=dp(20);card.addView(homeConnect,lp);
-        homeConnect.setOnClickListener(v->{ConnectionProfile p=saved.profile();if(p==null){connectionDialog();return;}host.setText(p.host);port.setText(String.valueOf(p.port));user.setText(p.username);password.setText("");compatibility.setChecked(!p.enhanced);highPerformance.setChecked(p.highPerformance);pipeline.setChecked(p.pipeline);remember.setChecked(true);connect();});
+        homeConnect.setOnClickListener(v->{selectedDevice=null;ConnectionProfile p=saved.profile();if(p==null){connectionDialog();return;}host.setText(p.host);port.setText(String.valueOf(p.port));user.setText(p.username);password.setText("");compatibility.setChecked(!p.enhanced);highPerformance.setChecked(p.highPerformance);pipeline.setChecked(p.pipeline);remember.setChecked(true);connect();});
         Button devices=new Button(this);devices.setAllCaps(false);devices.setText(tr("Saved Macs","已保存的 Mac"));devices.setOnClickListener(v->deviceList());card.addView(devices,new LinearLayout.LayoutParams(-1,dp(48)));
-        Button discover=new Button(this);discover.setAllCaps(false);discover.setText(tr("Discover Mac","发现 Mac"));discover.setOnClickListener(v->MacDiscovery.show(this,(address,number)->{host.setText(address);port.setText(String.valueOf(number));user.setText("");password.setText("");password.setHint(getString(R.string.ml_mac_password));connectionDialog();}));card.addView(discover,new LinearLayout.LayoutParams(-1,dp(48)));
+        Button discover=new Button(this);discover.setAllCaps(false);discover.setText(tr("Discover Mac","发现 Mac"));discover.setOnClickListener(v->MacDiscovery.show(this,(address,number)->{selectedDevice=null;host.setText(address);port.setText(String.valueOf(number));user.setText("");password.setText("");password.setHint(getString(R.string.ml_mac_password));connectionDialog();}));card.addView(discover,new LinearLayout.LayoutParams(-1,dp(48)));
         Button edit=new Button(this);edit.setAllCaps(false);edit.setText(R.string.maclink_settings);edit.setOnClickListener(v->connectionDialog());card.addView(edit,new LinearLayout.LayoutParams(-1,dp(48)));home.setVisibility(View.GONE);
     }
     private DebugLog debugLog;
@@ -196,7 +198,7 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
         TextView note=new TextView(this);note.setText(saved.error()!=null?saved.error():saved.profile()==null?"Login is encrypted on this device when remembered.":"Saved connection · password stored securely");fields.addView(note);
         if(saved.profile()!=null||saved.error()!=null){Button forget=new Button(this);forget.setText(tr("Forget saved connection","忘记已保存连接"));forget.setTag("native-forget-connection");forget.setOnClickListener(view->new AlertDialog.Builder(this).setMessage(tr("Forget saved credentials?","删除已保存的连接凭据？")).setNegativeButton(tr("Cancel","取消"),null).setPositiveButton(tr("Forget","删除"),(confirm,which)->{
             stop();saved.forget(ok->{note.setText(ok?"Saved connection forgotten":"Could not fully remove saved connection");showHome();});
-            password.setText("");password.setHint(getString(R.string.ml_mac_password));remember.setChecked(false);forget.setEnabled(false);
+            selectedDevice=null;password.setText("");password.setHint(getString(R.string.ml_mac_password));remember.setChecked(false);forget.setEnabled(false);
         }).show());fields.addView(forget);}
         android.widget.ScrollView content=new android.widget.ScrollView(this);content.addView(fields);
         connectionPanel=new AlertDialog.Builder(this).setTitle(tr("Connect to your Mac","连接 Mac")).setView(content)
@@ -212,9 +214,9 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
         try{selectedPort=Integer.parseInt(port.getText().toString());if(selectedPort<1||selectedPort>65535)throw new NumberFormatException();}
         catch(NumberFormatException invalid){status.setText("Invalid port");android.widget.Toast.makeText(this,tr("Invalid port","端口无效"),android.widget.Toast.LENGTH_SHORT).show();return false;}
         String address=host.getText().toString().trim(),username=user.getText().toString(),secret=password.getText().toString();
-        ConnectionProfile stored=saved.profile();if(secret.isEmpty()&&stored!=null&&stored.matches(address,selectedPort,username))secret=stored.password;
+        ConnectionProfile stored=selectedDevice!=null?selectedDevice:saved.profile();if(secret.isEmpty()&&stored!=null&&stored.matches(address,selectedPort,username))secret=stored.password;
         if(address.isEmpty()||username.isEmpty()||secret.isEmpty()){status.setText("Enter the Mac address and login");android.widget.Toast.makeText(this,tr("Enter the Mac address and login","请输入主机地址和登录凭据"),android.widget.Toast.LENGTH_SHORT).show();return false;}
-        hideHome();password.setText("");releaseMouse();trackpad.cancel();clipboard.ready(false);connected=screenReady=false;haveFramebuffer=false;profileSaved=false;
+        selectedDevice=null;hideHome();password.setText("");releaseMouse();trackpad.cancel();clipboard.ready(false);connected=screenReady=false;haveFramebuffer=false;profileSaved=false;
         if(!remember.isChecked())saved.disableResume();
         connection.connect(new ConnectionProfile(address,selectedPort,username,secret,!compatibility.isChecked(),pipeline.isChecked(),remember.isChecked(),highPerformance.isChecked()));return true;
     }
