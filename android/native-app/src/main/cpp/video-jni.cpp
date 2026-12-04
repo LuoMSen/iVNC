@@ -3,22 +3,43 @@
 #include <android/native_window_jni.h>
 #include <jni.h>
 #include <new>
+#include <mutex>
+#include <memory>
+#include <unordered_map>
+
+namespace {
+std::mutex registryMutex;
+std::unordered_map<jlong,std::unique_ptr<VideoDecoder>> registry;
+jlong nextHandle=1;
+// Caller holds registryMutex throughout each native operation.
+VideoDecoder* lookup(jlong handle) {
+    auto it=registry.find(handle);
+    return it==registry.end()?nullptr:it->second.get();
+}
+}
 
 extern "C" JNIEXPORT jlong JNICALL
 Java_dev_ivnc_nativeclient_NativeVideo_create(JNIEnv*, jclass, jint width, jint height, jint stripes) {
-    auto* decoder = new (std::nothrow) VideoDecoder(width, height, stripes);
-    if (!decoder) return 0;
-    if (!decoder->valid()) { delete decoder; return 0; }
-    return reinterpret_cast<jlong>(decoder);
+    try {
+        auto decoder=std::make_unique<VideoDecoder>(width,height,stripes);
+        if(!decoder->valid())return 0;
+        std::lock_guard<std::mutex> lock(registryMutex);
+        if(nextHandle==INT64_MAX)return 0;
+        jlong handle=nextHandle++;
+        registry.emplace(handle,std::move(decoder));
+        return handle;
+    } catch (...) { return 0; }
 }
 extern "C" JNIEXPORT void JNICALL
 Java_dev_ivnc_nativeclient_NativeVideo_surface(JNIEnv* env, jclass, jlong handle, jobject surface) {
-    auto* decoder = reinterpret_cast<VideoDecoder*>(handle);
+    std::lock_guard<std::mutex> lock(registryMutex);
+    auto* decoder = lookup(handle);
     if (decoder) decoder->setWindow(surface ? ANativeWindow_fromSurface(env, surface) : nullptr);
 }
 namespace {
 int decodePacket(JNIEnv* env, jlong handle, jbyteArray data, jlong timestamp, jint stripe, bool render) {
-    auto* decoder = reinterpret_cast<VideoDecoder*>(handle);
+    std::lock_guard<std::mutex> lock(registryMutex);
+    auto* decoder = lookup(handle);
     if (!decoder || !data) return -1;
     int size = env->GetArrayLength(data);
     if (size < 1 || size > 4194304) return -1;
@@ -43,17 +64,20 @@ Java_dev_ivnc_nativeclient_NativeVideo_decodeOnly(JNIEnv* env, jclass, jlong han
 }
 extern "C" JNIEXPORT jint JNICALL
 Java_dev_ivnc_nativeclient_NativeVideo_present(JNIEnv*, jclass, jlong handle) {
-    auto* decoder = reinterpret_cast<VideoDecoder*>(handle);
+    std::lock_guard<std::mutex> lock(registryMutex);
+    auto* decoder = lookup(handle);
     return decoder ? decoder->present() : -1;
 }
 extern "C" JNIEXPORT void JNICALL
 Java_dev_ivnc_nativeclient_NativeVideo_destroy(JNIEnv*, jclass, jlong handle) {
-    delete reinterpret_cast<VideoDecoder*>(handle);
+    std::lock_guard<std::mutex> lock(registryMutex);
+    registry.erase(handle);
 }
 
 extern "C" JNIEXPORT jintArray JNICALL
 Java_dev_ivnc_nativeclient_NativeVideo_dimensions(JNIEnv* env,jclass,jlong handle){
-    auto* decoder=reinterpret_cast<VideoDecoder*>(handle);
+    std::lock_guard<std::mutex> lock(registryMutex);
+    auto* decoder=lookup(handle);
     if(!decoder)return nullptr;
     int values[6]={};decoder->dimensions(values);
     jintArray result=env->NewIntArray(6);
@@ -63,7 +87,8 @@ Java_dev_ivnc_nativeclient_NativeVideo_dimensions(JNIEnv* env,jclass,jlong handl
 
 extern "C" JNIEXPORT jbyteArray JNICALL
 Java_dev_ivnc_nativeclient_NativeVideo_snapshot(JNIEnv* env,jclass,jlong handle){
-    auto* decoder=reinterpret_cast<VideoDecoder*>(handle);int w=0,h=0;
+    std::lock_guard<std::mutex> lock(registryMutex);
+    auto* decoder=lookup(handle);int w=0,h=0;
     const uint8_t* pixels=decoder?decoder->snapshot(w,h):nullptr;
     if(!pixels)return nullptr;
     if(w<1||h<1||int64_t(w)*h>8388608)return nullptr;
