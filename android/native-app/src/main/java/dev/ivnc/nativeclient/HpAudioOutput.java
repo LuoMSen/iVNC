@@ -10,6 +10,7 @@ import java.util.concurrent.TimeUnit;
 final class HpAudioOutput implements AutoCloseable {
     private final MediaBufferSettings.Config buffers=MediaBufferSettings.current;
     private final ArrayBlockingQueue<byte[]> queue=new ArrayBlockingQueue<>(8);
+    private final Object queueLock=new Object();
     private final Thread worker;
     private volatile boolean running=true;
     private static volatile float volume=1f;
@@ -33,7 +34,7 @@ final class HpAudioOutput implements AutoCloseable {
     String metrics(){return " hp_audio_written_bytes="+writtenBytes+" hp_audio_pcm_drops="+drops.get()+" hp_audio_underruns="+underruns+" hp_audio_buffer_ms="+bufferMs+" hp_audio_pcm_queue_ms="+queuedMs+" hp_audio_played_frames="+playedFrames+" hp_audio_device_pending_ms="+devicePendingMs+" hp_audio_output_alive="+(running?1:0);}
     boolean offer(byte[] pcm){
         if(!running||pcm==null||pcm.length==0||pcm.length%(channels*2)!=0||pcm.length>rate*channels*2/10)return false;
-        byte[] copy=pcm.clone();if(!queue.offer(copy)){queue.poll();drops.incrementAndGet();return queue.offer(copy);}return true;
+        synchronized(queueLock){if(!running)return false;byte[] copy=pcm.clone();if(!queue.offer(copy)){if(queue.poll()!=null)drops.incrementAndGet();return queue.offer(copy);}return true;}
     }
     private void play(){
         AudioTrack track=null;
@@ -71,7 +72,7 @@ final class HpAudioOutput implements AutoCloseable {
                 }
             }
         }catch(InterruptedException ignored){}catch(RuntimeException ignored){}
-        finally{running=false;queue.clear();if(track!=null){try{track.stop();}catch(RuntimeException ignored){}track.release();}}
+        finally{synchronized(queueLock){running=false;queue.clear();}if(track!=null){try{track.stop();}catch(RuntimeException ignored){}track.release();}}
     }
-    @Override public void close(){running=false;worker.interrupt();queue.clear();}
+    @Override public void close(){synchronized(queueLock){running=false;queue.clear();}worker.interrupt();}
 }
