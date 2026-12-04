@@ -193,11 +193,17 @@ final class HighPerformance implements AutoCloseable {
         if(!decodeQueue.offer(audioEpoch,picture)){decodeQueueOverflows++;decoderRecoveryPending=true;}
     }
     private void pumpRender(){
+        long audioProtectionUntilNs=0;
+        boolean audioProtection=false;
         try{android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DISPLAY);}catch(SecurityException ignored){}
         try{while(running&&!failed.get()){
             long begin=System.nanoTime();
             if(begin<nextPostNs){java.util.concurrent.TimeUnit.NANOSECONDS.sleep(nextPostNs-begin);continue;}
-            long interval=(catchUp||(buffers.adaptive()&&audioQueue.size()>=8))?postIntervalNs*2:postIntervalNs;
+            int audioDepth=audioQueue.size();
+            if(!buffers.adaptive()){audioProtection=false;audioProtectionUntilNs=0;}
+            else if(audioDepth>=8){audioProtection=true;audioProtectionUntilNs=begin+1000000000L;}
+            else if(audioProtection&&audioDepth<=2&&begin>=audioProtectionUntilNs){audioProtection=false;}
+            long interval=(catchUp||audioProtection)?postIntervalNs*2:postIntervalNs;
             nextPostNs=nextPostNs==0||begin-nextPostNs>=interval?begin+interval:nextPostNs+interval;
             synchronized(renderGate){
                 long handle,epoch;
