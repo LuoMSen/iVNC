@@ -104,6 +104,17 @@ final class PerformancePanel {
             metric(prefix+"_mean_ms","ms")+" / "+metric(prefix+"_max_ms","ms")+" / "+
             metric(prefix+"_p95_ms","ms")+" / "+metric(prefix+"_p99_ms","ms")+"\n\n";
     }
+    private String decoderThreads(){
+        String requested=metric("hp_ffmpeg_threads_requested","");
+        String configured=metric("hp_ffmpeg_threads","");
+        String type=metric("hp_ffmpeg_thread_type","");
+        String mode=switch(type){
+            case "0" -> tr("Single-thread mode","单线程模式");
+            case "2" -> tr("Slice threading","Slice 多线程");
+            default -> type;
+        };
+        return ("0".equals(requested)?tr("Auto","自动"):requested)+" / "+configured+" · "+mode;
+    }
     private String stageReport(){
         if(metric("hp_stage_decode_wait_count","").equals("—"))return "";
         return tr("Stage timing", "分阶段耗时")+"\n"+
@@ -178,6 +189,9 @@ final class PerformancePanel {
             tr("CPU desktop buffers","CPU 桌面缓冲数量")+"\n"+metric("hp_presentation_buffers","")+"\n\n"+
             tr("New TextureView buffers (presentation estimate)","TextureView 新缓冲率（呈现估算）")+"\n"+textureRate()+"\n\n"+
             tr("Physical video presentation FPS","实际屏幕视频呈现帧率")+"\n"+tr("Unknown","未知")+"\n\n"+
+            tr("FFmpeg requested / configured threads","FFmpeg 请求 / 配置线程数")+"\n"+decoderThreads()+"\n\n"+
+            tr("FFmpeg Slice capability / NEON detected (1=yes)","FFmpeg Slice 能力 / 检测到 NEON（1=是）")+"\n"+
+            metric("hp_ffmpeg_slice_capable","")+" / "+metric("hp_ffmpeg_neon","")+"\n\n"+
             tr("Received frame estimate","接收帧率估算")+"\n"+metric("hp_rx_fps","FPS")+"\n\n"+
             tr("Decoded frame FPS estimate (output labels)","解码画面帧率估算（输出标签）")+"\n"+metric("hp_decode_frame_estimate","FPS")+"\n\n"+
             tr("Received / decoded stripes","接收 / 解码条带")+"\n"+metric("hp_stripes_s","/s")+" / "+metric("hp_decoded_stripes_s","/s")+"\n\n"+

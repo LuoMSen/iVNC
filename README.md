@@ -32,7 +32,13 @@ AudioTrack underruns, stalls and rebuild counts accumulate across playback
 instances during a connection. AAC and AudioTrack ownership stays serialized
 until the previous instance releases its platform resources. Experimental CPU
 triple buffering can be enabled in **Media buffers** for the next connection.
-The default uses two desktop buffers.
+The default uses two desktop buffers. **Media buffers** also selects Auto or a
+1–4 thread request for the next connection. FFmpeg uses Slice threading when
+available and keeps frame threading disabled. The panel and JSON report expose
+the configured count, active mode, and FFmpeg NEON detection. Actual Slice and
+NEON performance depends on the decoded content and needs device measurements.
+CPU conversion reuses scaler setup until pixel format, stripe height, matrix or
+range changes.
 
 ## Motivation
 

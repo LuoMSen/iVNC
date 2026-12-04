@@ -15,7 +15,7 @@ extern "C" {
 
 namespace {
 std::mutex registryMutex;
-struct Entry { std::mutex mutex, renderMutex; VideoDecoder decoder; AVBufferPool* packetPool=nullptr; int packetCapacity=0; Entry(int w,int h,int n,bool triple):decoder(w,h,n,triple){} ~Entry(){av_buffer_pool_uninit(&packetPool);} };
+struct Entry { std::mutex mutex, renderMutex; VideoDecoder decoder; AVBufferPool* packetPool=nullptr; int packetCapacity=0; Entry(int w,int h,int n,bool triple,int threads):decoder(w,h,n,triple,threads){} ~Entry(){av_buffer_pool_uninit(&packetPool);} };
 std::unordered_map<jlong,std::shared_ptr<Entry>> registry;
 jlong nextHandle=1;
 // Keep the entry alive after releasing the registry lock.
@@ -27,9 +27,9 @@ std::shared_ptr<Entry> lookup(jlong handle) {
 }
 
 namespace {
-jlong createDecoder(jint width, jint height, jint stripes, bool triple) {
+jlong createDecoder(jint width, jint height, jint stripes, bool triple, jint threads) {
     try {
-        auto decoder=std::make_shared<Entry>(width,height,stripes,triple);
+        auto decoder=std::make_shared<Entry>(width,height,stripes,triple,threads);
         if(!decoder->decoder.valid())return 0;
         std::lock_guard<std::mutex> lock(registryMutex);
         if(nextHandle==INT64_MAX)return 0;
@@ -41,12 +41,25 @@ jlong createDecoder(jint width, jint height, jint stripes, bool triple) {
 }
 extern "C" JNIEXPORT jlong JNICALL
 Java_dev_ivnc_nativeclient_NativeVideo_create(JNIEnv*,jclass,jint width,jint height,jint stripes) {
-    return createDecoder(width,height,stripes,false);
+    return createDecoder(width,height,stripes,false,0);
 }
 extern "C" JNIEXPORT jlong JNICALL
-Java_dev_ivnc_nativeclient_NativeVideo_createConfigured(JNIEnv*,jclass,jint width,jint height,jint stripes,jboolean triple) {
-    return createDecoder(width,height,stripes,triple==JNI_TRUE);
+Java_dev_ivnc_nativeclient_NativeVideo_createConfigured(JNIEnv*,jclass,jint width,jint height,jint stripes,jboolean triple,jint threads) {
+    return createDecoder(width,height,stripes,triple==JNI_TRUE,threads);
 }
+extern "C" JNIEXPORT jintArray JNICALL
+Java_dev_ivnc_nativeclient_NativeVideo_decoderInfo(JNIEnv* env,jclass,jlong handle) {
+    auto entry=lookup(handle);
+    if(!entry)return nullptr;
+    const auto info=entry->decoder.decoderInfo();
+    constexpr jsize size=6;
+    jint values[size];
+    for(jsize i=0;i<size;++i)values[i]=info[i];
+    auto result=env->NewIntArray(size);
+    if(result)env->SetIntArrayRegion(result,0,size,values);
+    return result;
+}
+
 extern "C" JNIEXPORT jint JNICALL
 Java_dev_ivnc_nativeclient_NativeVideo_bufferCount(JNIEnv*,jclass,jlong handle) {
     auto entry=lookup(handle);

@@ -17,10 +17,11 @@ extern "C" {
 /** Owns one low-latency stream and paints complete striped pictures to a Surface. */
 class VideoDecoder {
 public:
-    VideoDecoder(int width, int height, int stripes, bool tripleBuffer = false);
+    VideoDecoder(int width, int height, int stripes, bool tripleBuffer = false, int threads = 0);
     ~VideoDecoder();
     bool valid() const { return codec_ != nullptr; }
     int bufferCount() const { return tripleBuffered_ ? 3 : 2; }
+    std::array<int, 6> decoderInfo() const;
     void setWindow(ANativeWindow* window);
     // Low 16 bits count decoded stripes; bit 16 means a complete picture was presented.
     int decode(const uint8_t* bytes, int size, int64_t timestamp, int stripe, bool render = true);
@@ -56,6 +57,9 @@ private:
     AVCodecContext* codec_ = nullptr;
     AVFrame* frame_ = nullptr;
     SwsContext* scaler_ = nullptr;
+    int scalerHeight_=0, scalerFormat_=-1, scalerMatrix_=-1, scalerRange_=-1;
+    int requestedThreads_=0, cpuFlags_=0;
+    bool sliceCapable_=false;
     ANativeWindow* window_ = nullptr;
     std::vector<uint8_t> pixels_, scratch_, presentation_, standby_;
     bool tripleBuffered_ = false, staged_=false, stagedFresh_=false, stagedDuringPost_=false;

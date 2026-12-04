@@ -9,8 +9,8 @@ extern "C" {
 #include <libavutil/imgutils.h>
 }
 
-VideoDecoder::VideoDecoder(int width, int height, int stripes, bool tripleBuffer)
-    : width_(width), height_(height), stripes_(stripes) {
+VideoDecoder::VideoDecoder(int width, int height, int stripes, bool tripleBuffer, int threads)
+    : width_(width), height_(height), stripes_(stripes), requestedThreads_(std::clamp(threads, 0, 4)) {
     // Limit memory even if a malformed server advertises an unreasonable display.
     if (width < 1 || height < 1 || width > 4096 || height > 4096 ||
         int64_t(width) * height > 8388608 || stripes < 1 || stripes > 64) return;
@@ -20,19 +20,25 @@ VideoDecoder::VideoDecoder(int width, int height, int stripes, bool tripleBuffer
     if (!codec_) return;
     codec_->max_pixels = 8388608;
     // Keep slice threading bounded; frame threading would add pipeline latency.
-    codec_->thread_count = int64_t(width) * height >= 3000000 ? 2 : 1;
+    // The decoder receives individual coded stripes, so cost depends on pixels
+    // per stripe. A set of independent HPSS stripes does not establish that one
+    // coded picture contains multiple HEVC slices.
+    const int64_t pixelsPerStripe = (int64_t(width) * height + stripes - 1) / stripes;
+    int automatic = pixelsPerStripe >= 3000000 ? 2 : 1;
 #if defined(MACLINK_DECODER_THREADS) && MACLINK_DECODER_THREADS > 0
     static_assert(MACLINK_DECODER_THREADS <= 4, "decoder thread limit");
-    codec_->thread_count = MACLINK_DECODER_THREADS;
+    automatic = MACLINK_DECODER_THREADS;
 #endif
-    codec_->thread_type = (implementation->capabilities & AV_CODEC_CAP_SLICE_THREADS) ? FF_THREAD_SLICE : 0;
-    if(!codec_->thread_type)codec_->thread_count=1;
+    sliceCapable_ = (implementation->capabilities & AV_CODEC_CAP_SLICE_THREADS) != 0;
+    codec_->thread_count = sliceCapable_ ? (requestedThreads_ ? requestedThreads_ : automatic) : 1;
+    codec_->thread_type = sliceCapable_ && codec_->thread_count > 1 ? FF_THREAD_SLICE : 0;
+    cpuFlags_ = av_get_cpu_flags();
     codec_->flags |= AV_CODEC_FLAG_LOW_DELAY;
     if (avcodec_open2(codec_, implementation, nullptr) < 0) {
         avcodec_free_context(&codec_);
         return;
     }
-    __android_log_print(ANDROID_LOG_INFO,"MacLinkVideo","HEVC threads=%d active_type=%d cpu_flags=0x%x stripes=%d",codec_->thread_count,codec_->active_thread_type,av_get_cpu_flags(),stripes_);
+    __android_log_print(ANDROID_LOG_INFO,"MacLinkVideo","HEVC threads=%d active_type=%d cpu_flags=0x%x stripes=%d",codec_->thread_count,codec_->active_thread_type,cpuFlags_,stripes_);
     frame_ = av_frame_alloc();
     if (!frame_) { avcodec_free_context(&codec_); return; }
     try {
@@ -144,19 +150,32 @@ int VideoDecoder::paint(int stripe) {
     const bool padded = frame_->height > height_ - y;
     {
         VideoTiming::Scope timer(timing_, VideoTiming::ConvertRgba);
-        scaler_ = sws_getCachedContext(scaler_, width_, frame_->height, AVPixelFormat(frame_->format),
-            width_, frame_->height, AV_PIX_FMT_RGBA, SWS_BILINEAR, nullptr, nullptr, nullptr);
-        if (!scaler_) return -6;
-        const int matrix = frame_->colorspace == AVCOL_SPC_BT709 ? SWS_CS_ITU709 : SWS_CS_DEFAULT;
-        const int* coefficients = sws_getCoefficients(matrix);
-        int *srcTable=nullptr,*dstTable=nullptr;
-        int srcRange=0,dstRange=0,brightness=0,contrast=0,saturation=0;
-        const int range=frame_->color_range == AVCOL_RANGE_JPEG;
-        if(sws_getColorspaceDetails(scaler_,&srcTable,&srcRange,&dstTable,&dstRange,&brightness,&contrast,&saturation)<0
-            || !srcTable || !dstTable || srcRange!=range || dstRange!=1
-            || brightness!=0 || contrast!=(1<<16) || saturation!=(1<<16)
-            || memcmp(srcTable,coefficients,4*sizeof(int))!=0 || memcmp(dstTable,coefficients,4*sizeof(int))!=0)
-            sws_setColorspaceDetails(scaler_, coefficients, range, coefficients, 1, 0, 1 << 16, 1 << 16);
+        const auto format=AVPixelFormat(frame_->format);
+        if (!scaler_ || scalerHeight_ != frame_->height || scalerFormat_ != format) {
+            scaler_ = sws_getCachedContext(scaler_, width_, frame_->height, format,
+                width_, frame_->height, AV_PIX_FMT_RGBA, SWS_BILINEAR, nullptr, nullptr, nullptr);
+            if (!scaler_) return -6;
+            scalerHeight_ = frame_->height;
+            scalerFormat_ = format;
+            scalerMatrix_ = scalerRange_ = -1;
+        }
+        int matrix=SWS_CS_DEFAULT;
+        switch (frame_->colorspace) {
+            case AVCOL_SPC_BT709: matrix=SWS_CS_ITU709; break;
+            case AVCOL_SPC_FCC: matrix=SWS_CS_FCC; break;
+            case AVCOL_SPC_SMPTE240M: matrix=SWS_CS_SMPTE240M; break;
+            case AVCOL_SPC_BT2020_NCL: matrix=SWS_CS_BT2020; break;
+            default: break;
+        }
+        const int range=frame_->color_range == AVCOL_RANGE_JPEG || format == AV_PIX_FMT_YUVJ420P ||
+            format == AV_PIX_FMT_YUVJ422P || format == AV_PIX_FMT_YUVJ444P || format == AV_PIX_FMT_YUVJ440P;
+        if (scalerMatrix_ != matrix || scalerRange_ != range) {
+            const int* coefficients = sws_getCoefficients(matrix);
+            if (sws_setColorspaceDetails(scaler_, coefficients, range, coefficients, 1, 0, 1 << 16, 1 << 16) >= 0) {
+                scalerMatrix_ = matrix;
+                scalerRange_ = range;
+            }
+        }
         if (padded) {
             try { const size_t required=size_t(width_) * frame_->height * 4 + AV_INPUT_BUFFER_PADDING_SIZE; if(scratch_.size()<required)scratch_.resize(required); }
             catch (...) { return AVERROR(ENOMEM); }
@@ -322,6 +341,14 @@ int VideoDecoder::postPrepared() {
     if (unlockAndPost() != 0) { surfaceWidth_=0;surfaceHeight_=0; return 0; }
     prepared_ = false;
     return 0x10000;
+}
+
+std::array<int, 6> VideoDecoder::decoderInfo() const {
+    int neon=0;
+#if defined(AV_CPU_FLAG_NEON) && (defined(__aarch64__) || defined(__arm__))
+    neon=(cpuFlags_ & AV_CPU_FLAG_NEON) != 0;
+#endif
+    return {requestedThreads_,codec_->thread_count,codec_->active_thread_type,sliceCapable_,cpuFlags_,neon};
 }
 
 void VideoDecoder::dimensions(int* out) const {
