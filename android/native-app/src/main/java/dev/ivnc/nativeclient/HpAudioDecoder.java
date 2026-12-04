@@ -25,10 +25,11 @@ final class HpAudioDecoder implements AutoCloseable {
         MediaCodec codec=null;HpAudioOutput output=null;
         try{
             MediaFormat format=MediaFormat.createAudioFormat("audio/mp4a-latm",48000,2);
-            format.setInteger(MediaFormat.KEY_AAC_PROFILE,39);
+            // Decoder profile is supplied by csd-0, not the encoder profile hint.
             format.setByteBuffer("csd-0",ByteBuffer.wrap(new byte[]{(byte)0xf8,(byte)0xe6,0x51,0x32,(byte)0xe0,0}));
             format.setInteger(MediaFormat.KEY_PCM_ENCODING,AudioFormat.ENCODING_PCM_16BIT);
-            codec=MediaCodec.createDecoderByType("audio/mp4a-latm");codec.configure(format,null,null,0);codec.start();
+            String name=new android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS).findDecoderForFormat(format);
+            codec=name==null?MediaCodec.createDecoderByType("audio/mp4a-latm"):MediaCodec.createByCodecName(name);codec.configure(format,null,null,0);codec.start();
             status.accept("HP audio decoder started: "+codec.getName());
             MediaCodec.BufferInfo info=new MediaCodec.BufferInfo();byte[] pending=null;long pts=0;boolean reported=false;
             while(running){
@@ -40,7 +41,7 @@ final class HpAudioDecoder implements AutoCloseable {
                         MediaFormat f=codec.getOutputFormat();
                         int encoding=f.containsKey(MediaFormat.KEY_PCM_ENCODING)?f.getInteger(MediaFormat.KEY_PCM_ENCODING):AudioFormat.ENCODING_PCM_16BIT;
                         if(encoding!=AudioFormat.ENCODING_PCM_16BIT)throw new IllegalStateException("audio PCM format");
-                        if(output!=null)output.close();output=new HpAudioOutput(f.getInteger(MediaFormat.KEY_SAMPLE_RATE),f.getInteger(MediaFormat.KEY_CHANNEL_COUNT));
+                        if(output!=null)output.close();output=new HpAudioOutput(f.getInteger(MediaFormat.KEY_SAMPLE_RATE),f.getInteger(MediaFormat.KEY_CHANNEL_COUNT));status.accept("HP audio output: "+f.getInteger(MediaFormat.KEY_SAMPLE_RATE)+" Hz / "+f.getInteger(MediaFormat.KEY_CHANNEL_COUNT)+" channels");
                     }else if(i>=0){
                         try{ByteBuffer b=codec.getOutputBuffer(i);if(output!=null&&b!=null&&info.size>0&&info.size<=65536){byte[] pcm=new byte[info.size];b.position(info.offset);b.limit(info.offset+info.size);b.get(pcm);if(output.offer(pcm)&&!reported){reported=true;status.accept("HP audio PCM queued");}}}finally{codec.releaseOutputBuffer(i,false);}
                     }else break;
