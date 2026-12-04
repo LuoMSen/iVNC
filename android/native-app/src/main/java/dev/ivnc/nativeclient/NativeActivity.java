@@ -92,6 +92,7 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
     private android.widget.CheckBox compatibility,highPerformance;
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
+        HighPerformance.experimentalHardware=getSharedPreferences("maclink-video",0).getBoolean("experimental-hardware",false);
         synthetic=(getApplicationInfo().flags&android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0&&getIntent().getBooleanExtra("ivnc.synthetic",false);
         saved=new SavedConnection(this,synthetic);
         connection=new NativeConnection(new NativeRfb.Events(){
@@ -258,6 +259,14 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
             case "refresh":connection.input(NativeRfb::refresh);break;
             case "clipboard-get":clipboard.request();break;
             case "clipboard-send":clipboard.phone(true);break;
+            case "decoder-settings":{
+                new AlertDialog.Builder(this).setTitle(tr("HPSS decoder","HPSS 解码器"))
+                    .setSingleChoiceItems(new String[]{"FFmpeg",tr("MediaCodec (experimental)","MediaCodec（实验性）")},HighPerformance.experimentalHardware?1:0,(dialog,index)->{
+                        HighPerformance.experimentalHardware=index==1;
+                        getSharedPreferences("maclink-video",0).edit().putBoolean("experimental-hardware",index==1).apply();
+                        dialog.dismiss();android.widget.Toast.makeText(this,tr("Applies to the next HPSS connection","下次 HPSS 连接生效"),android.widget.Toast.LENGTH_LONG).show();
+                    }).setNegativeButton(tr("Cancel","取消"),null).show();break;
+            }
             case "codec-capabilities":{
                 TextView report=new TextView(this);report.setTextIsSelectable(true);report.setPadding(dp(20),dp(16),dp(20),dp(16));report.setText(HevcCapabilities.report(width,height,zh()));
                 android.widget.ScrollView scroll=new android.widget.ScrollView(this);scroll.addView(report);
