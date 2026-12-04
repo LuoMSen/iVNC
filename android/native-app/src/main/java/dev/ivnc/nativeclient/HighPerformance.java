@@ -85,7 +85,7 @@ final class HighPerformance implements AutoCloseable {
     private final HpDecodeQueue decodeQueue=new HpDecodeQueue(128,16*1024*1024);
     private long decodeQueueOverflows;
     private final Object decodeGate=new Object();
-    private record DecodeResult(long epoch,HpVideo.Picture picture,int decoded,long cost){}
+    private record DecodeResult(long epoch,int frame,long don,int decoded,long cost){}
     private final ArrayBlockingQueue<DecodeResult> decodeResults=new ArrayBlockingQueue<>(128);
     private final Thread decodeWorker;
     private final AtomicBoolean decodeResultOverflow=new AtomicBoolean();
@@ -198,7 +198,7 @@ final class HighPerformance implements AutoCloseable {
                 if(!running||failed.get()||task.epoch()!=audioEpoch||decoder==0||decodeResultOverflow.get())continue;
                 HpVideo.Picture picture=task.picture();long begin=System.nanoTime();
                 int decoded=NativeVideo.decodeOnly(decoder,picture.data(),picture.don(),picture.stripe());
-                if(!decodeResults.offer(new DecodeResult(task.epoch(),picture,decoded,System.nanoTime()-begin)))decodeResultOverflow.set(true);
+                if(!decodeResults.offer(new DecodeResult(task.epoch(),picture.frame(),picture.don(),decoded,System.nanoTime()-begin)))decodeResultOverflow.set(true);
             }
             signal();
         }}catch(InterruptedException ignored){}catch(Throwable error){if(running)fail("High Performance decode worker failed; reconnect");}
@@ -208,8 +208,8 @@ final class HighPerformance implements AutoCloseable {
         for(int i=0;i<128&&!decoderRecoveryPending;i++){DecodeResult result=decodeResults.poll();if(result==null)break;if(result.epoch()==audioEpoch)picture(result);}
     }
     private void picture(DecodeResult result){
-        HpVideo.Picture picture=result.picture();int decoded=result.decoded();long cost=result.cost();decodeNs+=cost;decodeMaxNs=Math.max(decodeMaxNs,cost);observe(decodeHistogram,cost);decodeCalls++;if(decoded>=0){sampleDecoded+=decoded&0xffff;if((decoded&0xffff)>0)decodedFrameEstimate.add(picture.frame());}if(decoded<0){decodeErrors++;if(decoded==-1094995529){if(++consecutiveDecodeErrors>=3)decoderRecoveryPending=true;return;}throw new IllegalStateException("HP HEVC stripe error "+decoded);}consecutiveDecodeErrors=0;pictures++;lastPicture=now();
-        try{send(1,HpFeedback.ack(offer.ssrc[1],picture.don()));}catch(Exception error){throw new IllegalStateException("HP acknowledgement");}
+        int decoded=result.decoded();long cost=result.cost();decodeNs+=cost;decodeMaxNs=Math.max(decodeMaxNs,cost);observe(decodeHistogram,cost);decodeCalls++;if(decoded>=0){sampleDecoded+=decoded&0xffff;if((decoded&0xffff)>0)decodedFrameEstimate.add(result.frame());}if(decoded<0){decodeErrors++;if(decoded==-1094995529){if(++consecutiveDecodeErrors>=3)decoderRecoveryPending=true;return;}throw new IllegalStateException("HP HEVC stripe error "+decoded);}consecutiveDecodeErrors=0;pictures++;lastPicture=now();
+        try{send(1,HpFeedback.ack(offer.ssrc[1],result.don()));}catch(Exception error){throw new IllegalStateException("HP acknowledgement");}
     }
     private long oldestVideoMs(){Datagram d=queue.peek();return d==null?0:Math.max(0,(System.nanoTime()-d.receivedNs())/1000000);}
     private void feedback(long time)throws Exception{
