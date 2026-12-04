@@ -134,10 +134,16 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
     private boolean hudEnabled;
     private HpOffer.DisplayRequest activeRequest;
     private int requestedModeId=-1;
+    private Surface ratedSurface;
+    private int requestedSurfaceHz=-1;
     private void updateDisplayMode(){
         android.view.Display display=getDisplay();
         if(display==null)return;
         int target=resumed&&connected&&activeRequest!=null&&connection.profile()!=null&&connection.profile().highPerformance?activeRequest.hz():0;
+        if(surface!=ratedSurface||target!=requestedSurfaceHz){
+            if(surface!=null&&surface.isValid())try{surface.setFrameRate(target,Surface.FRAME_RATE_COMPATIBILITY_DEFAULT,Surface.CHANGE_FRAME_RATE_ALWAYS);}catch(RuntimeException ignored){}
+            ratedSurface=surface;requestedSurfaceHz=target;
+        }
         int modeId=0;
         if(target>0){
             android.view.Display.Mode current=display.getMode(),best=null;
@@ -518,8 +524,8 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
         if(trackpad!=null)trackpad.cancel();if(cursor!=null)cursor.setVisibility(View.INVISIBLE);
     }
     private void stop(){if(keyboardDock!=null)keyboardDock.hide();offline();connection.disconnect();saved.autoResume(false);if(composeHome!=null){composeHome.setConnecting(false);composeHome.closeEditor();}showHome();if(homeMessage!=null)homeMessage.setText("");}
-    @Override public void onSurfaceTextureAvailable(SurfaceTexture value,int width,int height){surface=new Surface(value);fit();connection.surface(surface);}
-    @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture value){debugLog.add("status","Texture surface destroyed");offline();connection.surface(null);surface=null;return true;}
+    @Override public void onSurfaceTextureAvailable(SurfaceTexture value,int width,int height){surface=new Surface(value);fit();updateDisplayMode();connection.surface(surface);}
+    @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture value){debugLog.add("status","Texture surface destroyed");offline();connection.surface(null);surface=null;ratedSurface=null;requestedSurfaceHz=-1;return true;}
     @Override public void onSurfaceTextureSizeChanged(SurfaceTexture value,int width,int height){fit();}
     @Override public void onSurfaceTextureUpdated(SurfaceTexture value){}
     @Override public void onWindowFocusChanged(boolean focused){super.onWindowFocusChanged(focused);if(focused)ViewerControls.immersive(this);else {releaseMouse();if(trackpad!=null)trackpad.cancel();touchActive=false;if(keyboardDock!=null)keyboardDock.stopRepeating();}if(clipboard!=null)clipboard.focus(focused&&resumed);}
