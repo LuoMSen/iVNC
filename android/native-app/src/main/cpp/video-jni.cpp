@@ -11,7 +11,7 @@
 
 namespace {
 std::mutex registryMutex;
-struct Entry { std::mutex mutex; VideoDecoder decoder; Entry(int w,int h,int n):decoder(w,h,n){} };
+struct Entry { std::mutex mutex, renderMutex; VideoDecoder decoder; Entry(int w,int h,int n):decoder(w,h,n){} };
 std::unordered_map<jlong,std::shared_ptr<Entry>> registry;
 jlong nextHandle=1;
 // Keep the entry alive after releasing the registry lock.
@@ -40,7 +40,7 @@ Java_dev_ivnc_nativeclient_NativeVideo_surface(JNIEnv* env, jclass, jlong handle
     std::unique_lock<std::mutex> lock;
     if(entry)lock=std::unique_lock<std::mutex>(entry->mutex);
     auto* decoder=entry?&entry->decoder:nullptr;
-    if (decoder) decoder->setWindow(surface ? ANativeWindow_fromSurface(env, surface) : nullptr);
+    if (decoder) { std::lock_guard<std::mutex> render(entry->renderMutex); decoder->setWindow(surface ? ANativeWindow_fromSurface(env, surface) : nullptr); }
 }
 namespace {
 int decodePacket(JNIEnv* env, jlong handle, jbyteArray data, jlong timestamp, jint stripe, bool render) {
@@ -56,7 +56,7 @@ int decodePacket(JNIEnv* env, jlong handle, jbyteArray data, jlong timestamp, ji
     if(result<0)return result;
     env->GetByteArrayRegion(data,0,size,reinterpret_cast<jbyte*>(packet.data));
     if(env->ExceptionCheck()){av_packet_unref(&packet);return -1;}
-    try { result=decoder->decodePacket(&packet,timestamp,stripe,render); }
+    try { if(render){std::lock_guard<std::mutex> renderLock(entry->renderMutex);result=decoder->decodePacket(&packet,timestamp,stripe,true);}else result=decoder->decodePacket(&packet,timestamp,stripe,false); }
     catch (...) { result=AVERROR(ENOMEM); }
     av_packet_unref(&packet);
     return result;
@@ -78,7 +78,11 @@ Java_dev_ivnc_nativeclient_NativeVideo_present(JNIEnv*, jclass, jlong handle) {
     std::unique_lock<std::mutex> lock;
     if(entry)lock=std::unique_lock<std::mutex>(entry->mutex);
     auto* decoder=entry?&entry->decoder:nullptr;
-    return decoder ? decoder->present() : -1;
+    if(!decoder)return -1;
+    std::unique_lock<std::mutex> render(entry->renderMutex);
+    decoder->preparePresentation();
+    lock.unlock();
+    return decoder->postPrepared();
 }
 extern "C" JNIEXPORT void JNICALL
 Java_dev_ivnc_nativeclient_NativeVideo_destroy(JNIEnv*, jclass, jlong handle) {
@@ -93,6 +97,7 @@ Java_dev_ivnc_nativeclient_NativeVideo_dimensions(JNIEnv* env,jclass,jlong handl
     if(entry)lock=std::unique_lock<std::mutex>(entry->mutex);
     auto* decoder=entry?&entry->decoder:nullptr;
     if(!decoder)return nullptr;
+    std::lock_guard<std::mutex> render(entry->renderMutex);
     int values[6]={};decoder->dimensions(values);
     jintArray result=env->NewIntArray(6);
     if(result)env->SetIntArrayRegion(result,0,6,values);
