@@ -52,7 +52,7 @@ final class HighPerformance implements AutoCloseable {
         HpSrtp.Rtp rtp=audioIncoming.rtp(bytes);if(rtp==null||rtp.ssrc()!=audioSsrc)return;
         audioHighest=Math.max(audioHighest,HpSrtp.extend(audioHighest,rtp.seq()));audioPackets++;audioBytes+=rtp.payload().length;
         if(audioLastTimestamp>=0)audioTimestampStep=(rtp.timestamp()-audioLastTimestamp)&0xffffffffL;audioLastTimestamp=rtp.timestamp();
-        if(rtp.payloadType()==101){if((audioDecoder==null||!audioDecoder.alive())&&audioAttempts<3&&(audioAttempts==0||now()-audioAttemptAt>=5000)){if(audioDecoder!=null)audioDecoder.close();audioAttempts++;audioAttemptAt=now();audioDecoder=new HpAudioDecoder(message->events.event("status",message));}if(audioDecoder!=null)audioDecoder.offer(rtp.seq(),rtp.payload());}
+        if(rtp.payloadType()==101){if((audioDecoder==null||!audioDecoder.alive())&&audioAttempts<3&&(audioAttempts==0||now()-audioAttemptAt>=5000)){if(audioDecoder!=null)audioDecoder.close();audioAttempts++;audioAttemptAt=now();audioDecoder=new HpAudioDecoder(message->events.event("status",message));}if(audioDecoder!=null)audioDecoder.offer(rtp.seq(),rtp.timestamp(),rtp.payload());}
         if(audioPayload!=rtp.payloadType()){audioPayload=rtp.payloadType();events.event("status","HP audio RTP: payload_type="+audioPayload);}
     }
 
