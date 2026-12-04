@@ -26,7 +26,7 @@ final class PerformancePanel {
     String hud(int width,int height,HpOffer.DisplayRequest request,float panelHz,boolean hp){
         if(!hp)return "VNC · "+width+" × "+height+"\n"+tr("HPSS metrics unavailable","无 HPSS 性能指标");
         String backend="FFmpeg";
-        return "HPSS · "+backend+"\n"+tr("Desktop","桌面")+"  "+width+" × "+height+
+        return "HPSS · "+backend+(request!=null&&request.hiDpi()?"\n"+tr("HiDPI requested (unverified)","已请求 HiDPI（未确认）")+"\n"+tr("Requested logical size","请求逻辑尺寸")+"  "+request.logicalWidth()+" × "+request.logicalHeight()+"\n"+tr("Requested pixels","请求像素")+"  "+request.width()+" × "+request.height():"")+"\n"+tr("Desktop","桌面")+"  "+width+" × "+height+
             "\n"+tr("Requested","请求刷新率")+"  "+(request==null?"—":request.hz()+" Hz")+
             "\n"+tr("Pad display","平板屏幕")+"  "+(panelHz>0?String.format(Locale.ROOT,"%.1f Hz",panelHz):"—")+
             "\n"+tr("Received frames","接收帧率")+"  "+metric("hp_rx_fps","FPS")+
