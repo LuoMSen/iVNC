@@ -26,8 +26,13 @@ VideoDecoder::VideoDecoder(int width, int height, int stripes)
     }
     frame_ = av_frame_alloc();
     if (!frame_) { avcodec_free_context(&codec_); return; }
-    pixels_.resize(size_t(width) * height * 4);
-    seen_.resize(stripes, false);
+    try {
+        pixels_.resize(size_t(width) * height * 4 + AV_INPUT_BUFFER_PADDING_SIZE);
+        seen_.resize(stripes, false);
+    } catch (...) {
+        av_frame_free(&frame_);
+        avcodec_free_context(&codec_);
+    }
 }
 
 VideoDecoder::~VideoDecoder() {
@@ -85,10 +90,13 @@ int VideoDecoder::paint(int stripe) {
     sws_setColorspaceDetails(scaler_, coefficients, frame_->color_range == AVCOL_RANGE_JPEG,
         coefficients, 1, 0, 1 << 16, 1 << 16);
     const bool padded = frame_->height > height_ - y;
-    if (padded) scratch_.resize(size_t(width_) * frame_->height * 4);
+    if (padded) {
+        try { scratch_.resize(size_t(width_) * frame_->height * 4 + AV_INPUT_BUFFER_PADDING_SIZE); }
+        catch (...) { return AVERROR(ENOMEM); }
+    }
     uint8_t* destinations[] = { padded ? scratch_.data() : pixels_.data() + size_t(y) * width_ * 4, nullptr, nullptr, nullptr };
     int strides[] = { width_ * 4, 0, 0, 0 };
-    if (sws_scale(scaler_, frame_->data, frame_->linesize, 0, frame_->height, destinations, strides) <= 0) return -7;
+    if (sws_scale(scaler_, frame_->data, frame_->linesize, 0, frame_->height, destinations, strides) != frame_->height) return -7;
     if (padded) memcpy(pixels_.data() + size_t(y) * width_ * 4, scratch_.data(),
         size_t(height_ - y) * width_ * 4);
     decodedWidth_=frame_->width; decodedHeight_=frame_->height;
@@ -111,8 +119,9 @@ int VideoDecoder::present() {
     ANativeWindow_Buffer buffer;
     if (ANativeWindow_lock(window_, &buffer, nullptr) != 0) return 0;
     surfaceWidth_=buffer.width; surfaceHeight_=buffer.height;
-    if (buffer.width < width_ || buffer.height < height_) {
+    if (!buffer.bits || buffer.format != WINDOW_FORMAT_RGBA_8888 || buffer.stride < width_ || buffer.width != width_ || buffer.height != height_) {
         ANativeWindow_unlockAndPost(window_);
+        surfaceWidth_=surfaceHeight_=0;
         return 0;
     }
     if (buffer.stride == width_) {
@@ -122,7 +131,7 @@ int VideoDecoder::present() {
             memcpy(static_cast<uint8_t*>(buffer.bits) + size_t(row) * buffer.stride * 4,
                 pixels_.data() + size_t(row) * width_ * 4, size_t(width_) * 4);
     }
-    if (ANativeWindow_unlockAndPost(window_) != 0) return 0;
+    if (ANativeWindow_unlockAndPost(window_) != 0) { surfaceWidth_=surfaceHeight_=0; return 0; }
     dirty_ = false;
     return 0x10000;
 }
