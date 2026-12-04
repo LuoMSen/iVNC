@@ -51,12 +51,14 @@ int decodePacket(JNIEnv* env, jlong handle, jbyteArray data, jlong timestamp, ji
     if (!decoder || !data) return -1;
     int size = env->GetArrayLength(data);
     if (size < 1 || size > 4194304) return -1;
-    jbyte* bytes = env->GetByteArrayElements(data, nullptr);
-    if (!bytes) return -1;
-    int result;
-    try { result = decoder->decode(reinterpret_cast<uint8_t*>(bytes), size, timestamp, stripe, render); }
-    catch (...) { result = AVERROR(ENOMEM); }
-    env->ReleaseByteArrayElements(data, bytes, JNI_ABORT);
+    AVPacket packet{};
+    int result=av_new_packet(&packet,size);
+    if(result<0)return result;
+    env->GetByteArrayRegion(data,0,size,reinterpret_cast<jbyte*>(packet.data));
+    if(env->ExceptionCheck()){av_packet_unref(&packet);return -1;}
+    try { result=decoder->decodePacket(&packet,timestamp,stripe,render); }
+    catch (...) { result=AVERROR(ENOMEM); }
+    av_packet_unref(&packet);
     return result;
 }
 }
