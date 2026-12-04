@@ -2,10 +2,12 @@
 #include "video-decoder.h"
 #include <android/native_window_jni.h>
 #include <jni.h>
+#include <new>
 
 extern "C" JNIEXPORT jlong JNICALL
 Java_dev_ivnc_nativeclient_NativeVideo_create(JNIEnv*, jclass, jint width, jint height, jint stripes) {
-    auto* decoder = new VideoDecoder(width, height, stripes);
+    auto* decoder = new (std::nothrow) VideoDecoder(width, height, stripes);
+    if (!decoder) return 0;
     if (!decoder->valid()) { delete decoder; return 0; }
     return reinterpret_cast<jlong>(decoder);
 }
@@ -22,7 +24,9 @@ int decodePacket(JNIEnv* env, jlong handle, jbyteArray data, jlong timestamp, ji
     if (size < 1 || size > 4194304) return -1;
     jbyte* bytes = env->GetByteArrayElements(data, nullptr);
     if (!bytes) return -1;
-    int result = decoder->decode(reinterpret_cast<uint8_t*>(bytes), size, timestamp, stripe, render);
+    int result;
+    try { result = decoder->decode(reinterpret_cast<uint8_t*>(bytes), size, timestamp, stripe, render); }
+    catch (...) { result = AVERROR(ENOMEM); }
     env->ReleaseByteArrayElements(data, bytes, JNI_ABORT);
     return result;
 }
@@ -62,7 +66,8 @@ Java_dev_ivnc_nativeclient_NativeVideo_snapshot(JNIEnv* env,jclass,jlong handle)
     auto* decoder=reinterpret_cast<VideoDecoder*>(handle);int w=0,h=0;
     const uint8_t* pixels=decoder?decoder->snapshot(w,h):nullptr;
     if(!pixels)return nullptr;
-    jsize size=w*h*4;auto result=env->NewByteArray(size);
+    if(w<1||h<1||int64_t(w)*h>8388608)return nullptr;
+    jsize size=static_cast<jsize>(int64_t(w)*h*4);auto result=env->NewByteArray(size);
     if(result)env->SetByteArrayRegion(result,0,size,reinterpret_cast<const jbyte*>(pixels));
     return result;
 }
