@@ -13,14 +13,15 @@ import java.util.function.Consumer;
  * Independent Android implementation; device codec compatibility is experimental.
  */
 final class HpAudioDecoder implements AutoCloseable {
-    private final ArrayBlockingQueue<byte[]> queue=new ArrayBlockingQueue<>(8);
+    private final HpAudioJitter queue=new HpAudioJitter();
     private volatile boolean running=true;
     private final Thread worker;
     private final Consumer<String> status;
     HpAudioDecoder(Consumer<String> status){
         this.status=status;worker=new Thread(this::decode,"maclink-aac");worker.start();
     }
-    void offer(byte[] au){if(running&&au.length>0&&au.length<=4096){if(!queue.offer(au)){queue.poll();queue.offer(au);}}}
+    void offer(int seq,byte[] au){if(running&&au.length>0&&au.length<=4096)queue.offer(seq,au);}
+    boolean alive(){return running;}
     private void decode(){
         MediaCodec codec=null;HpAudioOutput output=null;
         try{
@@ -33,7 +34,7 @@ final class HpAudioDecoder implements AutoCloseable {
             status.accept("HP audio decoder started: "+codec.getName());
             MediaCodec.BufferInfo info=new MediaCodec.BufferInfo();byte[] pending=null;long pts=0;boolean reported=false;
             while(running){
-                if(pending==null)pending=queue.poll(5,TimeUnit.MILLISECONDS);
+                if(pending==null){pending=queue.poll(android.os.SystemClock.elapsedRealtime());if(pending==null)Thread.sleep(5);}
                 if(pending!=null){int i=codec.dequeueInputBuffer(0);if(i>=0){ByteBuffer b=codec.getInputBuffer(i);if(b==null||b.capacity()<pending.length)throw new IllegalStateException("audio input capacity");b.clear();b.put(pending);codec.queueInputBuffer(i,0,pending.length,pts,0);pts+=20000;pending=null;}}
                 for(int n=0;n<8;n++){
                     int i=codec.dequeueOutputBuffer(info,0);
