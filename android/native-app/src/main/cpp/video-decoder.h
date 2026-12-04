@@ -43,7 +43,8 @@ private:
     GpuRenderer gpu_;
     GpuStripeMailbox::Batch gpuBatch_{};
     bool gpuReseed_=true;
-    bool gpuActive_=false, gpuDisabled_=false;
+    bool gpuActive_=false;
+    std::atomic<bool> gpuDisabled_{false};
     bool dirty_ = false;
     bool prepared_ = false;
     AVCodecContext* codec_ = nullptr;
