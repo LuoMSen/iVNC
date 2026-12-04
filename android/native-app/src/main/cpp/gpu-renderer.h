@@ -3,6 +3,7 @@
 #include <EGL/eglext.h>
 #include <cstdint>
 #include <cstddef>
+#include "gpu-stripe-mailbox.h"
 #include <GLES3/gl3.h>
 #include <android/native_window.h>
 
@@ -144,6 +145,24 @@ void main(){
     // Request compositor-paced swaps on the owning render thread.
     bool setVsync(bool enabled){
         return context_!=EGL_NO_CONTEXT&&eglGetCurrentContext()==context_&&eglSwapInterval(display_,enabled?1:0)==EGL_TRUE;
+    }
+    // Consume a detached batch on the EGL owner thread, without holding the decoder lock.
+    // Any failure invalidates the batch; caller must reseed or fall back to CPU.
+    bool consume(GpuStripeMailbox::Batch& batch,int stripeCount){
+        if(!fbo_||stripeCount<1||stripeCount>64||eglGetCurrentContext()!=context_)return false;
+        for(int i=0;i<stripeCount;i++){
+            auto& frame=batch[i];
+            if(!frame)continue;
+            if(frame->format!=AV_PIX_FMT_YUV420P||frame->width!=desktopW_||frame->height<1||frame->height>desktopH_+64)return false;
+            const int top=i*frame->height;
+            if(top>=desktopH_)return false;
+            const uint8_t* planes[]={frame->data[0],frame->data[1],frame->data[2]};
+            const int strides[]={frame->linesize[0],frame->linesize[1],frame->linesize[2]};
+            if(!upload420(frame->width,frame->height,planes,strides)||
+               !composeStripe(top,frame->height,frame->colorspace==AVCOL_SPC_BT709,frame->color_range==AVCOL_RANGE_JPEG))return false;
+            frame.reset();
+        }
+        return true;
     }
     bool presentDesktop(){
         if(!fbo_||eglGetCurrentContext()!=context_)return false;
