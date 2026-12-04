@@ -22,6 +22,7 @@ final class HpAudioDecoder implements AutoCloseable {
     }
     void offer(int seq,byte[] au){if(running&&au.length>0&&au.length<=4096)queue.offer(seq,au);}
     boolean alive(){return running;}
+    String metrics(){synchronized(queue){return " hp_audio_late="+queue.late+" hp_audio_skipped="+queue.skipped+" hp_audio_overflow="+queue.overflow;}}
     private void decode(){
         MediaCodec codec=null;HpAudioOutput output=null;
         try{
