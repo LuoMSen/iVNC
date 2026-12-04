@@ -84,6 +84,9 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
             switch(action){
                 case "connect":selectedDevice=null;ConnectionProfile p=saved.profile();if(p==null)connectionDialog();else{loadDevice(p);connect();}break;
                 case "edit":connectionDialog();break;
+                case "cancel-edit":selectedDevice=null;password.setText("");if(connected&&screenReady)hideHome();break;
+                case "cancel-connect":stop();break;
+                case "forget":new AlertDialog.Builder(this).setMessage(tr("Forget saved credentials?","删除已保存凭据？")).setNegativeButton(tr("Cancel","取消"),null).setPositiveButton(tr("Forget","删除"),(d,i)->{stop();saved.forget(ok->{selectedDevice=null;password.setText("");composeHome.closeEditor();showHome();});}).show();break;
                 case "devices":deviceList();break;
                 case "discover":MacDiscovery.show(this,(address,number)->{selectedDevice=null;host.setText(address);port.setText(String.valueOf(number));user.setText("");password.setText("");password.setHint(getString(R.string.ml_mac_password));connectionDialog();});break;
                 case "settings":HpOffer.DisplayRequest current=HpOffer.displayRequest;composeHome.openSettings(current.width(),current.height(),current.hz(),hudEnabled);break;
@@ -94,6 +97,10 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
             getSharedPreferences("maclink-display",0).edit().putInt("width",w).putInt("height",h).putInt("hz",hz).apply();
             hudEnabled=enabled;getSharedPreferences("maclink-video",0).edit().putBoolean("live-hud",enabled).apply();refreshHud();
             return kotlin.Unit.INSTANCE;
+        });
+        composeHome.setSubmitDevice((address,number,username,secret,mode,keep)->{
+            host.setText(address);port.setText(number);user.setText(username);password.setText(secret);highPerformance.setChecked(mode==0);compatibility.setChecked(mode==2);remember.setChecked(keep);
+            boolean ok=connect();password.setText("");return ok;
         });
         home.addView(composeHome.getView(),new FrameLayout.LayoutParams(-1,-1));root.addView(home,new FrameLayout.LayoutParams(-1,-1));home.setVisibility(View.GONE);
         getOnBackPressedDispatcher().addCallback(this,new androidx.activity.OnBackPressedCallback(true){
@@ -212,6 +219,7 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
     }
     private EditText field(String hint,int type){EditText input=new EditText(this);input.setHint(hint);input.setSingleLine();input.setInputType(type);return input;}
     private void connectionDialog(){
+        if(!synthetic&&composeHome!=null){ConnectionProfile p=selectedDevice!=null?selectedDevice:saved.profile();composeHome.openEditor(host.getText().toString(),port.getText().toString(),user.getText().toString(),highPerformance.isChecked()?0:compatibility.isChecked()?2:1,remember.isChecked(),p!=null);showHome();return;}
         if(connectionPanel!=null&&connectionPanel.isShowing())return;
         LinearLayout fields=new LinearLayout(this);fields.setPadding(dp(24),dp(12),dp(24),0);fields.setOrientation(LinearLayout.VERTICAL);
         for(EditText input:new EditText[]{host,port,user,password}){
@@ -267,9 +275,9 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
         if(kind.equals("metrics")){if(performancePanel!=null)performancePanel.update(value);refreshHud();return;}
         if(performancePanel!=null&&(kind.equals("error")||(kind.equals("status")&&(value.startsWith("Connecting")||value.equals("Native connection ended")))))performancePanel.reset();
         if(kind.equals("protocol"))return;
-        if(kind.equals("error")){if(errorShown&&connection.state()!=NativeConnection.State.FAILED)return;errorShown=true;if(!synthetic){keyboardDock.hide();showHome();homeMessage.setText(value);}}
-        else if(kind.equals("status")&&value.startsWith("Reconnecting in ")){errorShown=false;showHome();if(homeMessage!=null)homeMessage.setText(tr(value,"正在等待自动重连 · "+value.substring("Reconnecting in ".length())));}
-        else if(kind.equals("status")&&value.startsWith("Connecting")){activeRequest=HpOffer.displayRequest;errorShown=false;hideHome();}
+        if(kind.equals("error")){if(errorShown&&connection.state()!=NativeConnection.State.FAILED)return;errorShown=true;if(!synthetic){keyboardDock.hide();if(composeHome!=null)composeHome.setConnecting(false);showHome();homeMessage.setText(value);}}
+        else if(kind.equals("status")&&value.startsWith("Reconnecting in ")){errorShown=false;if(composeHome!=null)composeHome.setConnecting(true);showHome();if(homeMessage!=null)homeMessage.setText(tr(value,"正在等待自动重连 · "+value.substring("Reconnecting in ".length())));}
+        else if(kind.equals("status")&&value.startsWith("Connecting")){activeRequest=HpOffer.displayRequest;errorShown=false;if(composeHome!=null){composeHome.setConnecting(true);showHome();homeMessage.setText(value);}else hideHome();}
         else if(kind.equals("status")&&errorShown)return;
         status.setVisibility(connected&&screenReady&&!errorShown?View.GONE:View.VISIBLE);
         if(kind.equals("size")){
@@ -277,12 +285,13 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
             if(!haveFramebuffer||width!=nextWidth||height!=nextHeight){cursorX=nextWidth/2f;cursorY=nextHeight/2f;viewport.reset();}
             width=nextWidth;height=nextHeight;haveFramebuffer=true;fit();
         }else if(kind.equals("frames")){
-            screenReady=true;if(haveFramebuffer)getSharedPreferences("maclink-display",0).edit().putInt("last-remote-width",width).putInt("last-remote-height",height).apply();hideHome();if(connected){cursor.setVisibility(View.VISIBLE);status.setVisibility(View.GONE);}
+            screenReady=true;if(composeHome!=null)composeHome.setConnecting(false);if(haveFramebuffer)getSharedPreferences("maclink-display",0).edit().putInt("last-remote-width",width).putInt("last-remote-height",height).apply();hideHome();if(connected){cursor.setVisibility(View.VISIBLE);status.setVisibility(View.GONE);}
             if(!profileSaved&&connection.profile()!=null){profileSaved=true;ConnectionProfile profile=connection.profile();
                 if(profile.remember){saved.autoResume(true);saved.save(profile,ok->{if(!ok)android.widget.Toast.makeText(this,getString(R.string.ml_save_failed),android.widget.Toast.LENGTH_LONG).show();else password.setHint(getString(R.string.ml_saved_password));});}}
             status.setText((connection.profile()!=null&&connection.profile().highPerformance?"High Performance":"Native Standard")+" · "+value+" Surface posts");
         }
         else status.setText(value);
+        if(kind.equals("status")&&!screenReady&&homeMessage!=null&&home.getVisibility()==View.VISIBLE)homeMessage.setText(value);
         refreshHud();
     }
     private void quickReconnect(){
@@ -440,7 +449,7 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
         if(keyboardDock!=null)keyboardDock.hide();connected=screenReady=false;refreshHud();touchActive=false;clipboard.ready(false);
         if(trackpad!=null)trackpad.cancel();if(cursor!=null)cursor.setVisibility(View.INVISIBLE);
     }
-    private void stop(){if(keyboardDock!=null)keyboardDock.hide();offline();connection.disconnect();saved.autoResume(false);showHome();if(homeMessage!=null)homeMessage.setText("");}
+    private void stop(){if(keyboardDock!=null)keyboardDock.hide();offline();connection.disconnect();saved.autoResume(false);if(composeHome!=null){composeHome.setConnecting(false);composeHome.closeEditor();}showHome();if(homeMessage!=null)homeMessage.setText("");}
     @Override public void onSurfaceTextureAvailable(SurfaceTexture value,int width,int height){surface=new Surface(value);fit();connection.surface(surface);}
     @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture value){offline();connection.surface(null);surface=null;return true;}
     @Override public void onSurfaceTextureSizeChanged(SurfaceTexture value,int width,int height){fit();}
