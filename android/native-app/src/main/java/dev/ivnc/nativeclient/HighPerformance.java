@@ -14,6 +14,22 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /** Owns one HP media lifetime. Its worker serializes crypto, assembly, decode and RTCP feedback. */
 final class HighPerformance implements AutoCloseable {
     private record Datagram(int channel,byte[] bytes,long receivedNs,long epoch){}
+    private final java.util.concurrent.ConcurrentHashMap<Integer,ArrayBlockingQueue<byte[]>> packetPools=new java.util.concurrent.ConcurrentHashMap<>();
+    private byte[] copyPacket(byte[] source,int length){
+        ArrayBlockingQueue<byte[]> pool=packetPools.get(length);
+        byte[] bytes=pool==null?null:pool.poll();
+        if(bytes==null)bytes=new byte[length];
+        System.arraycopy(source,0,bytes,0,length);return bytes;
+    }
+    private void recycle(Datagram packet){
+        if(packet==null)return;
+        int length=packet.bytes().length;
+        // Only pool common full-size datagrams; bound total retained memory.
+        if(length<1000||length>2048)return;
+        ArrayBlockingQueue<byte[]> pool=packetPools.get(length);
+        if(pool==null){synchronized(packetPools){pool=packetPools.get(length);if(pool==null&&packetPools.size()<8){pool=new ArrayBlockingQueue<>(32);packetPools.put(length,pool);}}}
+        if(pool!=null)pool.offer(packet.bytes());
+    }
     private volatile long audioEpoch;
     private final AtomicBoolean closed=new AtomicBoolean();
     private final Surface surface;private final NativeRfb.Events events;private final InetAddress peer;
@@ -36,8 +52,8 @@ final class HighPerformance implements AutoCloseable {
             try{
                 Datagram d=audioQueue.poll(20,java.util.concurrent.TimeUnit.MILLISECONDS);
                 synchronized(audioLock){
-                    if(audioIncoming==null)continue;
-                    if(d!=null&&d.epoch()==audioEpoch){long wait=System.nanoTime()-d.receivedNs();audioWaitNs+=wait;audioWaitSamples++;audioWaitMaxNs=Math.max(audioWaitMaxNs,wait);acceptAudio(d.bytes());}
+                    if(audioIncoming==null){recycle(d);continue;}
+                    try{if(d!=null&&d.epoch()==audioEpoch){long wait=System.nanoTime()-d.receivedNs();audioWaitNs+=wait;audioWaitSamples++;audioWaitMaxNs=Math.max(audioWaitMaxNs,wait);acceptAudio(d.bytes());}}finally{recycle(d);}
                     long time=now();
                     if(time-audioReportAt>=1000){
                         audioReportAt=time;
@@ -131,13 +147,13 @@ final class HighPerformance implements AutoCloseable {
     byte[] poll(){if(failed.get())throw new IllegalStateException("HP media failed");return control.poll();}
     private void receive(int channel){byte[] buffer=new byte[2049];DatagramPacket packet=new DatagramPacket(buffer,buffer.length);try{while(running){packet.setLength(buffer.length);sockets[channel].receive(packet);
         if(!peer.equals(packet.getAddress())||packet.getLength()>2048)continue;
-        Datagram d=new Datagram(channel,Arrays.copyOf(buffer,packet.getLength()),System.nanoTime(),audioEpoch);
-        if(channel==0){if(!audioQueue.offer(d)){if(audioQueue.poll()!=null)audioQueueDrops.incrementAndGet();if(!audioQueue.offer(d))audioQueueDrops.incrementAndGet();}}else if(!queue.offer(d)){queueDrops.incrementAndGet();continue;}if(channel==1)signal();
+        Datagram d=new Datagram(channel,copyPacket(buffer,packet.getLength()),System.nanoTime(),audioEpoch);
+        if(channel==0){if(!audioQueue.offer(d)){Datagram dropped=audioQueue.poll();if(dropped!=null){audioQueueDrops.incrementAndGet();recycle(dropped);}if(!audioQueue.offer(d)){audioQueueDrops.incrementAndGet();recycle(d);}}}else if(!queue.offer(d)){queueDrops.incrementAndGet();recycle(d);continue;}if(channel==1)signal();
     }}catch(Exception error){if(running)fail("High Performance UDP receive failed");}}
     private void pump(){
         try{while(running&&!failed.get()){
             synchronized(state){Datagram packet=answer==null?null:queue.poll();
-                if(answer!=null){ensureDecoder();long age=oldestVideoMs();catchUp=MediaBufferPolicy.catchUp(buffers.adaptive(),catchUp,age,buffers.videoDelayMs());int budget=catchUp?128:64;int count=0;long batchStart=System.nanoTime();while(packet!=null&&running&&!failed.get()){if(packet.epoch()==audioEpoch)accept(packet);if(++count>=budget||decoderRecoveryPending||System.nanoTime()-batchStart>=Math.min(4000000L,postIntervalNs/3))break;packet=queue.poll();}
+                if(answer!=null){ensureDecoder();long age=oldestVideoMs();catchUp=MediaBufferPolicy.catchUp(buffers.adaptive(),catchUp,age,buffers.videoDelayMs());int budget=catchUp?128:64;int count=0;long batchStart=System.nanoTime();while(packet!=null&&running&&!failed.get()){try{if(packet.epoch()==audioEpoch)accept(packet);}finally{recycle(packet);}if(++count>=budget||decoderRecoveryPending||System.nanoTime()-batchStart>=Math.min(4000000L,postIntervalNs/3))break;packet=queue.poll();}
                     if(!running||failed.get())break;long time=now();if(!decoderRecoveryPending)assembler.tick(time);if(decoderRecoveryPending){events.event("status","HP decoder recovery: errors="+decodeErrors);lastRecoveryAt=time;newOffer();continue;}if(System.nanoTime()>=nextPostNs){long begin=System.nanoTime();long interval=postIntervalNs;nextPostNs=nextPostNs==0||begin-nextPostNs>=interval?begin+interval:nextPostNs+interval;int rendered=NativeVideo.present(decoder);long cost=System.nanoTime()-begin;presentNs+=cost;presentMaxNs=Math.max(presentMaxNs,cost);observe(presentHistogram,cost);presentCalls++;lastPost=time;if(rendered<0)throw new IllegalStateException("HP presentation");if((rendered&0x10000)!=0){recordPost(System.nanoTime());posts++;if(firstPost||posts%30==0){firstPost=false;events.event("frames",Long.toString(posts));}}}
                     long backlog=oldestVideoMs();if(MediaBufferPolicy.severe(buffers.adaptive(),backlog,buffers.videoDelayMs())){if(backlogSince==0)backlogSince=time;if(time-backlogSince>=5000&&time-lastRecoveryAt>=30000){backlogRecoveries++;lastRecoveryAt=time;backlogSince=0;events.event("status","HP sustained video backlog: "+backlog+" ms");newOffer();continue;}}else backlogSince=0;
                     feedback(time);capture();
