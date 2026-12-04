@@ -98,7 +98,7 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
                 case "cancel-connect":stop();break;
                 case "forget":new AlertDialog.Builder(this).setMessage(tr("Forget saved credentials?","删除已保存凭据？")).setNegativeButton(tr("Cancel","取消"),null).setPositiveButton(tr("Forget","删除"),(d,i)->{stop();saved.forget(ok->{selectedDevice=null;password.setText("");composeHome.closeEditor();showHome();});}).show();break;
                 case "devices":deviceList();break;
-                case "discover":MacDiscovery.show(this,(address,number)->{selectedDevice=null;host.setText(address);port.setText(String.valueOf(number));user.setText("");password.setText("");password.setHint(getString(R.string.ml_mac_password));connectionDialog();});break;
+                case "discover":MacLinkDiscovery.show(this,(address,number)->{selectedDevice=null;host.setText(address);port.setText(String.valueOf(number));user.setText("");password.setText("");password.setHint(getString(R.string.ml_mac_password));connectionDialog();});break;
                 case "settings":openComposeSettings();break;
             }
             return kotlin.Unit.INSTANCE;
