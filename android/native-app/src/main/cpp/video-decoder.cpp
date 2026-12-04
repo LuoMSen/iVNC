@@ -1,5 +1,6 @@
 /* Low-latency FFmpeg HEVC decoding and bounded RGBA stripe composition for Android. */
 #include "video-decoder.h"
+#include "gpu-renderer.h" // Compile-check the GPU foundation in the native video target.
 #include <algorithm>
 #include <cstring>
 #include <android/log.h>
