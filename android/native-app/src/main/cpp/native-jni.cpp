@@ -18,6 +18,25 @@ extern "C" JNIEXPORT void JNICALL Java_dev_ivnc_nativeclient_NativeRfb_destroy(J
     env->CallVoidMethod(session->tunnel,env->GetMethodID(session->tunnelClass,"close","()V"));
     env->DeleteGlobalRef(session->tunnel);env->DeleteGlobalRef(session->tunnelClass);delete session;
 }
+namespace {
+// Called with inputMutex held. Evict only coalescible motion, keeping FIFO
+// order across keyboard, drag and clipboard commands.
+bool reserveInput(NativeSession& session,size_t slots,size_t limit){
+    while(session.input.size()+slots>limit){
+        auto motion=std::find_if(session.input.begin(),session.input.end(),
+            [](const NativeSession::Pointer& command){return command.motion;});
+        if(motion==session.input.end())return false;
+        session.input.erase(motion);
+    }
+    return true;
+}
+
+void failInput(NativeSession& session){
+    session.inputOverflow.store(true);
+    session.stop();
+}
+}
+
 extern "C" JNIEXPORT void JNICALL Java_dev_ivnc_nativeclient_NativeRfb_pointer(JNIEnv*,jclass,jlong handle,jint x,jint y,jint buttons){
     if(!handle)return;auto* session=reinterpret_cast<NativeSession*>(handle);std::lock_guard<std::mutex> guard(session->inputMutex);
     if(!session->running)return;
@@ -28,13 +47,9 @@ extern "C" JNIEXPORT void JNICALL Java_dev_ivnc_nativeclient_NativeRfb_pointer(J
     // Motion can be discarded under load; a button release cannot. Keep room
     // for transitions, and never replace the coordinates of a queued release.
     if(!transition&&session->input.size()>=254)return;
-    if(session->input.size()>=256){
-        auto motion=std::find_if(session->input.begin(),session->input.end(),[](const NativeSession::Pointer& command){return command.motion;});
-        if(motion==session->input.end()){session->stop();return;}
-        session->input.erase(motion);
-    }
+    if(transition&&!reserveInput(*session,1,256)&&!reserveInput(*session,1,512)){failInput(*session);return;}
     NativeSession::Pointer command{x,y,buttons};command.motion=!transition;
-    session->input.push_back(std::move(command));session->submittedButtons=buttons;
+    session->input.push_back(std::move(command));session->submittedButtons=buttons;session->wakeInput();
 }
 
 extern "C" JNIEXPORT void JNICALL Java_dev_ivnc_nativeclient_NativeRfb_pipeline(JNIEnv*,jclass,jlong handle,jboolean enabled){
@@ -46,7 +61,10 @@ extern "C" JNIEXPORT void JNICALL Java_dev_ivnc_nativeclient_NativeRfb_pipeline(
 extern "C" JNIEXPORT void JNICALL Java_dev_ivnc_nativeclient_NativeRfb_wheel(JNIEnv*,jclass,jlong handle,jint x,jint y,jint mask){
     if(!handle||(mask!=8&&mask!=16&&mask!=32&&mask!=64))return;
     auto* session=reinterpret_cast<NativeSession*>(handle);std::lock_guard<std::mutex> guard(session->inputMutex);
-    if(session->input.size()<=254){session->input.push_back({x,y,mask});session->input.push_back({x,y,0});}
+    if(!session->running||!reserveInput(*session,2,256))return;
+    session->input.push_back({x,y,session->submittedButtons|mask});
+    session->input.push_back({x,y,session->submittedButtons});
+    session->wakeInput();
 }
 
 extern "C" JNIEXPORT void JNICALL Java_dev_ivnc_nativeclient_NativeRfb_encryption(JNIEnv*,jclass,jlong handle,jboolean enabled){
@@ -63,12 +81,17 @@ extern "C" JNIEXPORT jboolean JNICALL Java_dev_ivnc_nativeclient_NativeRfb_keys(
     std::vector<int32_t> keys(count);env->GetIntArrayRegion(input,0,count,keys.data());
     for(int32_t event:keys){int64_t symbol=event<0?-int64_t(event):event;if(symbol<1||symbol>0x0110ffff)return JNI_FALSE;}
     auto* session=reinterpret_cast<NativeSession*>(handle);std::lock_guard<std::mutex> guard(session->inputMutex);
-    if(!session->running||session->input.size()>=254)return JNI_FALSE;
-    NativeSession::Pointer command{};command.keys=std::move(keys);session->input.push_back(std::move(command));return JNI_TRUE;
+    if(!session->running)return JNI_FALSE;
+    if(!reserveInput(*session,1,256)&&!reserveInput(*session,1,512)){failInput(*session);return JNI_FALSE;}
+    NativeSession::Pointer command{};command.keys=std::move(keys);
+    session->input.push_back(std::move(command));session->wakeInput();return JNI_TRUE;
 }
 
 extern "C" JNIEXPORT void JNICALL Java_dev_ivnc_nativeclient_NativeRfb_refresh(JNIEnv*,jclass,jlong handle){
-    if(handle)reinterpret_cast<NativeSession*>(handle)->refreshRequested=true;
+    if(handle){
+        auto* session=reinterpret_cast<NativeSession*>(handle);
+        session->refreshRequested=true;session->wakeInput();
+    }
 }
 
 extern "C" JNIEXPORT jboolean JNICALL Java_dev_ivnc_nativeclient_NativeRfb_clipboard(JNIEnv* env,jclass,jlong handle,jint action,jbyteArray payload){
@@ -78,7 +101,7 @@ extern "C" JNIEXPORT jboolean JNICALL Java_dev_ivnc_nativeclient_NativeRfb_clipb
         command.clipboard.resize(size);env->GetByteArrayRegion(payload,0,size,reinterpret_cast<jbyte*>(command.clipboard.data()));}
     auto* s=reinterpret_cast<NativeSession*>(handle);std::lock_guard<std::mutex> guard(s->inputMutex);
     for(auto& queued:s->input)if(queued.clipboardAction==action){queued.clipboard=std::move(command.clipboard);return JNI_TRUE;}
-    if(!s->running||s->input.size()>=254)return JNI_FALSE;s->input.push_back(std::move(command));return JNI_TRUE;
+    if(!s->running||s->input.size()>=254)return JNI_FALSE;s->input.push_back(std::move(command));s->wakeInput();return JNI_TRUE;
 }
 
 extern "C" JNIEXPORT void JNICALL Java_dev_ivnc_nativeclient_NativeRfb_highPerformance(JNIEnv*,jclass,jlong handle,jboolean enabled){reinterpret_cast<NativeSession*>(handle)->highPerformanceRequested=enabled;}

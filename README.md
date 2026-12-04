@@ -56,6 +56,9 @@ sizes stay fixed. During a session, queue age, decode load, audio pressure and
 Android thermal status can lower the local submission rate with hysteresis.
 Auto thread changes take effect at the next decoder creation, including media
 recovery. The app does not interrupt a healthy stream to retune the decoder.
+Queued HPSS input wakes the control worker, and pointer motion can be coalesced
+while key and button transitions retain their order. If an unresponsive session
+exhausts the transition queue, it reconnects.
 
 ## Motivation
 

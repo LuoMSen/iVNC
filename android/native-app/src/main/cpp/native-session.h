@@ -10,6 +10,8 @@
 
 /** Separates session lifetime and bounded input from the Android UI thread. */
 struct NativeSession {
+    NativeSession();
+    ~NativeSession();
     JNIEnv* env=nullptr;
     jobject events=nullptr;
     jclass crypto=nullptr,tunnelClass=nullptr;
@@ -29,6 +31,10 @@ struct NativeSession {
     bool frameDirty=false;
     std::atomic<int> socket{-1};
     std::mutex inputMutex;
+    std::atomic<bool> inputOverflow{false};
+    int inputWake=-1;
+    void wakeInput() const;
+    int waitForControl();
     struct Pointer {int x,y,buttons;std::vector<int32_t> keys;bool motion=false;int clipboardAction=0;std::vector<uint8_t> clipboard;};
     std::deque<Pointer> input;
     int submittedButtons=0;

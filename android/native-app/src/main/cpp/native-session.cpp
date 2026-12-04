@@ -1,5 +1,9 @@
 /* Standard RFB engine and direct Android framebuffer presentation, using direct native rendering. */
 #include "native-session.h"
+#include <cerrno>
+#include <poll.h>
+#include <sys/eventfd.h>
+#include <unistd.h>
 #include <android/native_window_jni.h>
 #include <sys/socket.h>
 #include <cstring>
@@ -56,7 +60,35 @@ void NativeSession::emit(const char* kind,const char* value){
     env->DeleteLocalRef(k);env->DeleteLocalRef(v);env->DeleteLocalRef(type);
     if(env->ExceptionCheck())env->ExceptionClear();
 }
-void NativeSession::stop(){running=false;int fd=socket.load();if(fd>=0)shutdown(fd,SHUT_RDWR);}
+NativeSession::NativeSession():inputWake(eventfd(0,EFD_CLOEXEC|EFD_NONBLOCK)){}
+NativeSession::~NativeSession(){if(inputWake>=0)::close(inputWake);}
+
+void NativeSession::wakeInput() const {
+    if(inputWake<0)return;
+    const uint64_t signal=1;
+    while(::write(inputWake,&signal,sizeof(signal))<0&&errno==EINTR){}
+}
+
+int NativeSession::waitForControl() {
+    if(!highPerformanceRequested||inputWake<0)return WaitForMessage(client,10000);
+    // Keep LibVNCClient and the decrypted Apple-record buffer visible.
+    if(client->buffered>0||decryptedOffset<decrypted.size())return 1;
+    pollfd ready[]={{static_cast<int>(client->sock),POLLIN,0},{inputWake,POLLIN,0}};
+    const int count=poll(ready,2,10);
+    if(count<=0)return count<0&&errno==EINTR?0:count;
+    if(ready[1].revents&POLLIN){
+        uint64_t signal;
+        while(::read(inputWake,&signal,sizeof(signal))<0&&errno==EINTR){}
+    }
+    if(ready[0].revents&POLLIN)return 1;
+    return (ready[0].revents&(POLLERR|POLLHUP|POLLNVAL))?-1:0;
+}
+
+void NativeSession::stop(){
+    running=false;
+    wakeInput();
+    int fd=socket.load();if(fd>=0)shutdown(fd,SHUT_RDWR);
+}
 void NativeSession::run(JNIEnv* current,const char* host,int port,jstring user,jstring pass,jobject surface){
     env=current;username=user;password=pass;
     loggingOwner=this;rfbClientLog=protocolLog;rfbClientErr=protocolLog;registerAppleAuth();
@@ -96,17 +128,18 @@ void NativeSession::run(JNIEnv* current,const char* host,int port,jstring user,j
             while(running){
                 {std::deque<Pointer> commands;{std::lock_guard<std::mutex> guard(inputMutex);commands.swap(input);}
                     for(const auto& p:commands){
+                        if(!running)break;
                         if(p.clipboardAction){if(!sendAppleClipboard(this,p.clipboardAction,p.clipboard)){running=false;break;}continue;}
                         if(!p.keys.empty()){if(!sendKeyboard(this,p.keys)){running=false;break;}continue;}
                         int buttons=appleProtocol?(p.buttons&~6)|((p.buttons&4)>>1)|((p.buttons&2)<<1):p.buttons;
                         if(!SendPointerEvent(client,p.x,p.y,buttons)){running=false;break;}
                     }}
-                if(!pollHighPerformance(this))break;
+                if(!running||!pollHighPerformance(this))break;
                 bool refresh=refreshRequested.exchange(false);
                 if(refreshRetryAtMs&&clockNs(CLOCK_MONOTONIC)/1000000>=refreshRetryAtMs){refreshRetryAtMs=0;refresh=true;}
                 if(refresh&&!refreshDesktop(this,false)){emit("error","Desktop refresh request failed");break;}
                 uint64_t waiting=clockNs(CLOCK_MONOTONIC);
-                int ready=WaitForMessage(client,10000);
+                int ready=waitForControl();
                 socketWaitNs+=clockNs(CLOCK_MONOTONIC)-waiting;
                 if(ready<0){if(running)emit("error","Native socket wait failed; see Debug log");break;}
                 if(ready>0){
@@ -120,6 +153,7 @@ void NativeSession::run(JNIEnv* current,const char* host,int port,jstring user,j
             }
         }
     }
+    if(inputOverflow.exchange(false))emit("error","Input queue exhausted; reconnect to resume input");
     closeHighPerformance(this);
     env->CallVoidMethod(tunnel,env->GetMethodID(tunnelClass,"close","()V"));
     std::fill(clipboardOutgoing.begin(),clipboardOutgoing.end(),0);clipboardOutgoing.clear();
