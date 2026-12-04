@@ -127,13 +127,17 @@ void main(){
         glDisable(GL_SCISSOR_TEST);glBindFramebuffer(GL_FRAMEBUFFER,0);
         return ok&&glGetError()==GL_NO_ERROR;
     }
+    // Request compositor-paced swaps on the owning render thread.
+    bool setVsync(bool enabled){
+        return context_!=EGL_NO_CONTEXT&&eglGetCurrentContext()==context_&&eglSwapInterval(display_,enabled?1:0)==EGL_TRUE;
+    }
     bool presentDesktop(){
         if(!fbo_||eglGetCurrentContext()!=context_)return false;
         EGLint w=0,h=0;
         if(!eglQuerySurface(display_,surface_,EGL_WIDTH,&w)||!eglQuerySurface(display_,surface_,EGL_HEIGHT,&h)||w<1||h<1)return false;
         glBindFramebuffer(GL_READ_FRAMEBUFFER,fbo_);
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER,0);
-        glBlitFramebuffer(0,0,desktopW_,desktopH_,0,0,w,h,GL_COLOR_BUFFER_BIT,GL_NEAREST);
+        glBlitFramebuffer(0,0,desktopW_,desktopH_,0,0,w,h,GL_COLOR_BUFFER_BIT,(w==desktopW_&&h==desktopH_)?GL_NEAREST:GL_LINEAR);
         glBindFramebuffer(GL_FRAMEBUFFER,0);
         return glGetError()==GL_NO_ERROR&&swap();
     }
