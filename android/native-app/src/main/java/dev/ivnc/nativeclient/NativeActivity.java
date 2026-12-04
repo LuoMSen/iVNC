@@ -111,14 +111,15 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
     private DebugLog debugLog;
     private AlertDialog debugDialog,connectionPanel;
     private PerformancePanel performancePanel;
-    private TextView performanceHud;
+    private MacLinkHud performanceHud;
+    private final android.os.Handler hudHandler=new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable hudTick=new Runnable(){public void run(){refreshHud();hudHandler.postDelayed(this,1000);}};
     private boolean hudEnabled;
     private HpOffer.DisplayRequest activeRequest;
     private void refreshHud(){
         if(performanceHud==null)return;
         boolean visible=hudEnabled&&connected&&screenReady;
-        performanceHud.setVisibility(visible?View.VISIBLE:View.GONE);
-        if(visible)performanceHud.setText(performancePanel.hud(width,height,activeRequest,getDisplay()==null?0:getDisplay().getRefreshRate(),connection.profile()!=null&&connection.profile().highPerformance));
+        performanceHud.update(visible,visible?performancePanel.hud(width,height,activeRequest,getDisplay()==null?0:getDisplay().getRefreshRate(),connection.profile()!=null&&connection.profile().highPerformance):"");
     }
     private void performanceSettings(){
         new AlertDialog.Builder(this).setTitle(tr("Display & performance","显示与性能")).setItems(new String[]{tr("Resolution & refresh rate","分辨率与刷新率"),hudEnabled?tr("Hide live HUD","关闭实时性能 HUD"):tr("Show live HUD","开启实时性能 HUD")},(d,i)->viewerAction(new String[]{"display-settings","hud"}[i])).setNegativeButton(tr("Close","关闭"),null).show();
@@ -153,7 +154,7 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
         root.addView(texture,new FrameLayout.LayoutParams(-1,-1));
         cursor=new CursorOverlay(this);cursor.setVisibility(View.INVISIBLE);root.addView(cursor,new FrameLayout.LayoutParams(-1,-1));
         cursor.viewport(viewport);
-        performanceHud=new TextView(this);performanceHud.setTextColor(0xffeeeeee);performanceHud.setTextSize(12);performanceHud.setTypeface(android.graphics.Typeface.MONOSPACE);performanceHud.setPadding(dp(10),dp(8),dp(10),dp(8));performanceHud.setBackground(rounded(0xb3000000,8));performanceHud.setClickable(false);performanceHud.setFocusable(false);performanceHud.setVisibility(View.GONE);FrameLayout.LayoutParams hudParams=new FrameLayout.LayoutParams(-2,-2,android.view.Gravity.TOP|android.view.Gravity.LEFT);hudParams.topMargin=dp(16);hudParams.leftMargin=dp(12);root.addView(performanceHud,hudParams);
+        performanceHud=new MacLinkHud(this,root);
         status=new TextView(this);status.setTag("native-status");status.setText("Disconnected");status.setVisibility(View.GONE);status.setPadding(20,40,20,12);status.setTextColor(0xffffffff);status.setBackgroundColor(0xcc101b2a);root.addView(status,new FrameLayout.LayoutParams(-1,-2));
         pipeline=new android.widget.ToggleButton(this);pipeline.setChecked(true);
         pipeline.setOnCheckedChangeListener((button,enabled)->{
@@ -457,7 +458,7 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
     @Override public void onSurfaceTextureSizeChanged(SurfaceTexture value,int width,int height){fit();}
     @Override public void onSurfaceTextureUpdated(SurfaceTexture value){}
     @Override public void onWindowFocusChanged(boolean focused){super.onWindowFocusChanged(focused);if(focused)ViewerControls.immersive(this);else {releaseMouse();if(trackpad!=null)trackpad.cancel();touchActive=false;if(keyboardDock!=null)keyboardDock.stopRepeating();}if(clipboard!=null)clipboard.focus(focused&&resumed);}
-    @Override protected void onResume(){super.onResume();resumed=true;clipboard.focus(hasWindowFocus());connection.foreground(true);}
-    @Override protected void onPause(){resumed=false;clipboard.focus(false);offline();connection.foreground(false);super.onPause();}
-    @Override protected void onDestroy(){if(performancePanel!=null)performancePanel.close();connection.close();saved.close();super.onDestroy();}
+    @Override protected void onResume(){super.onResume();hudHandler.removeCallbacks(hudTick);hudHandler.post(hudTick);resumed=true;clipboard.focus(hasWindowFocus());connection.foreground(true);}
+    @Override protected void onPause(){hudHandler.removeCallbacks(hudTick);resumed=false;clipboard.focus(false);offline();connection.foreground(false);super.onPause();}
+    @Override protected void onDestroy(){hudHandler.removeCallbacks(hudTick);if(performancePanel!=null)performancePanel.close();connection.close();saved.close();super.onDestroy();}
 }
