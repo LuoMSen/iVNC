@@ -7,3 +7,6 @@ mkdir -p "$OUT"
 BASE="$PROJECT_ROOT/android/native-app"
 javac -d "$OUT" "$BASE"/src/main/java/dev/ivnc/nativeclient/Hp{Wire,Plist,Offer,Srtp,Feedback,Video}.java "$BASE/tests/HpProtocolTest.java"
 java -cp "$OUT" dev.ivnc.nativeclient.HpProtocolTest "$BASE/tests/hp-fixtures"
+
+javac -d "$OUT" "$BASE/src/main/java/dev/ivnc/nativeclient/HevcParameters.java" "$BASE/tests/HevcParametersTest.java"
+java -cp "$OUT" dev.ivnc.nativeclient.HevcParametersTest
