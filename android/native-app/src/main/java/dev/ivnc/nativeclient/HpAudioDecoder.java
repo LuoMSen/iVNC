@@ -19,13 +19,13 @@ final class HpAudioDecoder implements AutoCloseable {
     private final Consumer<String> status;
     private volatile HpAudioOutput sink;
     private volatile long pcmBytes;
-    private volatile long submittedUnits,decodedUnits,rtpClockRate;
+    private volatile long submittedUnits,decodedUnits,rtpClockRate,concealedMs;
     HpAudioDecoder(Consumer<String> status){
         this.status=status;worker=new Thread(this::decode,"maclink-aac");worker.start();
     }
     void offer(int seq,long timestamp,byte[] au){if(running&&au.length>0&&au.length<=4096)queue.offer(seq,timestamp,au);}
     boolean alive(){return running;}
-    String metrics(){synchronized(queue){return " hp_audio_late="+queue.late+" hp_audio_skipped="+queue.skipped+" hp_audio_overflow="+queue.overflow+" hp_audio_pcm_bytes="+pcmBytes+" hp_audio_clock_hz="+rtpClockRate+" hp_audio_submitted="+submittedUnits+" hp_audio_decoded="+decodedUnits+" hp_audio_decoder_alive="+(running?1:0)+(sink==null?"":sink.metrics());}}
+    String metrics(){synchronized(queue){return " hp_audio_late="+queue.late+" hp_audio_skipped="+queue.skipped+" hp_audio_overflow="+queue.overflow+" hp_audio_pcm_bytes="+pcmBytes+" hp_audio_concealed_ms="+concealedMs+" hp_audio_clock_hz="+rtpClockRate+" hp_audio_submitted="+submittedUnits+" hp_audio_decoded="+decodedUnits+" hp_audio_decoder_alive="+(running?1:0)+(sink==null?"":sink.metrics());}}
     private void decode(){
         MediaCodec codec=null;HpAudioOutput output=null;
         try{
@@ -37,11 +37,11 @@ final class HpAudioDecoder implements AutoCloseable {
             String name=new android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS).findDecoderForFormat(format);
             codec=name==null?MediaCodec.createDecoderByType("audio/mp4a-latm"):MediaCodec.createByCodecName(name);codec.configure(format,null,null,0);codec.start();
             status.accept("HP audio decoder started: "+codec.getName());
-            MediaCodec.BufferInfo info=new MediaCodec.BufferInfo();HpAudioJitter.Unit pending=null;HpAudioClock clock=new HpAudioClock();long pts=0;boolean reported=false;long pendingSince=0,lastOutput=android.os.SystemClock.elapsedRealtime(),firstOutstanding=0;
+            MediaCodec.BufferInfo info=new MediaCodec.BufferInfo();HpAudioJitter.Unit pending=null;HpAudioClock clock=new HpAudioClock();long pts=0,expectedOutputUs=-1;int pcmRate=0,pcmChannels=0;boolean reported=false;long pendingSince=0,lastOutput=android.os.SystemClock.elapsedRealtime(),firstOutstanding=0;
             while(running){
                 if(output!=null&&!output.alive())throw new IllegalStateException("audio output stopped");
                 if(pending==null){pending=queue.pollUnit(android.os.SystemClock.elapsedRealtime());if(pending==null)Thread.sleep(5);else pendingSince=android.os.SystemClock.elapsedRealtime();}
-                if(pending!=null){int i=codec.dequeueInputBuffer(0);if(i>=0){ByteBuffer b=codec.getInputBuffer(i);if(b==null||b.capacity()<pending.data().length)throw new IllegalStateException("audio input capacity");b.clear();b.put(pending.data());pts=clock.advance(pending.index(),pending.timestamp());rtpClockRate=clock.rate();codec.queueInputBuffer(i,0,pending.length,pts,0);pending=null;submittedUnits++;if(firstOutstanding==0)firstOutstanding=android.os.SystemClock.elapsedRealtime();}}
+                if(pending!=null){int i=codec.dequeueInputBuffer(0);if(i>=0){ByteBuffer b=codec.getInputBuffer(i);if(b==null||b.capacity()<pending.data().length)throw new IllegalStateException("audio input capacity");b.clear();b.put(pending.data());pts=clock.advance(pending.index(),pending.timestamp());rtpClockRate=clock.rate();codec.queueInputBuffer(i,0,pending.data().length,pts,0);pending=null;submittedUnits++;if(firstOutstanding==0)firstOutstanding=android.os.SystemClock.elapsedRealtime();}}
                 long now=android.os.SystemClock.elapsedRealtime();
                 if(pending!=null&&now-pendingSince>2000)throw new IllegalStateException("audio input stalled");
                 if(firstOutstanding!=0&&now-Math.max(firstOutstanding,lastOutput)>3000)throw new IllegalStateException("audio output stalled");
@@ -51,9 +51,12 @@ final class HpAudioDecoder implements AutoCloseable {
                         MediaFormat f=codec.getOutputFormat();
                         int encoding=f.containsKey(MediaFormat.KEY_PCM_ENCODING)?f.getInteger(MediaFormat.KEY_PCM_ENCODING):AudioFormat.ENCODING_PCM_16BIT;
                         if(encoding!=AudioFormat.ENCODING_PCM_16BIT)throw new IllegalStateException("audio PCM format");
-                        if(output!=null)output.close();output=new HpAudioOutput(f.getInteger(MediaFormat.KEY_SAMPLE_RATE),f.getInteger(MediaFormat.KEY_CHANNEL_COUNT));sink=output;status.accept("HP audio output: "+f.getInteger(MediaFormat.KEY_SAMPLE_RATE)+" Hz / "+f.getInteger(MediaFormat.KEY_CHANNEL_COUNT)+" channels");
+                        if(output!=null)output.close();pcmRate=f.getInteger(MediaFormat.KEY_SAMPLE_RATE);pcmChannels=f.getInteger(MediaFormat.KEY_CHANNEL_COUNT);expectedOutputUs=-1;output=new HpAudioOutput(pcmRate,pcmChannels);sink=output;status.accept("HP audio output: "+f.getInteger(MediaFormat.KEY_SAMPLE_RATE)+" Hz / "+f.getInteger(MediaFormat.KEY_CHANNEL_COUNT)+" channels");
                     }else if(i>=0){
-                        try{ByteBuffer b=codec.getOutputBuffer(i);if(output!=null&&b!=null&&info.size>0&&info.size<=65536){byte[] pcm=new byte[info.size];b.position(info.offset);b.limit(info.offset+info.size);b.get(pcm);pcmBytes+=pcm.length;decodedUnits++;lastOutput=android.os.SystemClock.elapsedRealtime();firstOutstanding=0;if(output.offer(pcm)&&!reported){reported=true;status.accept("HP audio PCM queued");}}}finally{codec.releaseOutputBuffer(i,false);}
+                        try{ByteBuffer b=codec.getOutputBuffer(i);if(output!=null&&b!=null&&info.size>0&&info.size<=65536){byte[] pcm=new byte[info.size];b.position(info.offset);b.limit(info.offset+info.size);b.get(pcm);long gap=expectedOutputUs<0?0:info.presentationTimeUs-expectedOutputUs;
+                            if(gap>=15000&&gap<=60000){int frames=(int)(gap*pcmRate/1000000L);if(output.offer(new byte[frames*pcmChannels*2]))concealedMs+=frames*1000L/pcmRate;}
+                            expectedOutputUs=info.presentationTimeUs+pcm.length*1000000L/(pcmRate*pcmChannels*2L);
+                            pcmBytes+=pcm.length;decodedUnits++;lastOutput=android.os.SystemClock.elapsedRealtime();firstOutstanding=0;if(output.offer(pcm)&&!reported){reported=true;status.accept("HP audio PCM queued");}}}finally{codec.releaseOutputBuffer(i,false);}
                     }else break;
                 }
             }
