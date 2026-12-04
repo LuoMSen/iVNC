@@ -27,7 +27,7 @@ final class KeyboardDock {
     private final RepeatingKeys repeating;
     KeyboardDock(Activity activity,FrameLayout root,NativeKeyboard keyboard,Consumer<Integer> reserved){
         this.activity=activity;this.root=root;this.keyboard=keyboard;this.reserved=reserved;repeating=new RepeatingKeys(keyboard,this::result);
-        panel=new LinearLayout(activity);panel.setOrientation(LinearLayout.VERTICAL);panel.setBackgroundColor(0xf020242c);panel.setTag("native-keyboard-dock");panel.setVisibility(View.GONE);
+        panel=new LinearLayout(activity);panel.setOrientation(LinearLayout.VERTICAL);panel.setBackgroundColor(0xf020242c);panel.setPadding(dp(8),dp(6),dp(8),dp(6));panel.setTag("native-keyboard-dock");panel.setVisibility(View.GONE);
         FrameLayout.LayoutParams layout=new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM);root.addView(panel,layout);
         LinearLayout keys=row();
         modifier(keys,"Ctrl",NativeKeyboard.CTRL);modifier(keys,"Alt",NativeKeyboard.ALT);modifier(keys,"⌘",NativeKeyboard.CMD);modifier(keys,"Shift",NativeKeyboard.SHIFT);
@@ -39,8 +39,8 @@ final class KeyboardDock {
         LinearLayout typing=new LinearLayout(activity);panel.addView(typing);
         input=new RemoteKeyInput(activity,text->result(keyboard.text(text)),symbol->result(keyboard.press(symbol)));
         typing.addView(input,new LinearLayout.LayoutParams(0,-2,1));
-        Button more=new Button(activity);more.setText(activity.getString(R.string.ml_keyboard_more));more.setOnClickListener(view->extraRow.setVisibility(extraRow.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE));typing.addView(more);
-        Button close=new Button(activity);close.setText(activity.getString(R.string.ml_keyboard_hide));close.setOnClickListener(view->hide());typing.addView(close);
+        Button more=button(typing,activity.getString(R.string.ml_keyboard_more));more.setOnClickListener(view->extraRow.setVisibility(extraRow.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE));
+        Button close=button(typing,activity.getString(R.string.ml_keyboard_hide));close.setOnClickListener(view->hide());
         panel.addOnLayoutChangeListener((view,l,t,r,b,ol,ot,or,ob)->reserve());
         root.setOnApplyWindowInsetsListener((view,insets)->{
             imeBottom=insets.getInsets(WindowInsets.Type.ime()).bottom;
@@ -53,14 +53,15 @@ final class KeyboardDock {
     }
     private void key(LinearLayout row,String label,int symbol){Button button=button(row,label);button.setOnClickListener(view->result(keyboard.press(symbol)));if(symbol>=0xff51&&symbol<=0xff54)repeating.attach(button,symbol);}
     private String tr(String en,String cn){return activity.getResources().getConfiguration().getLocales().get(0).getLanguage().equals("zh")?cn:en;}
-    private Button button(LinearLayout row,String label){Button button=new Button(activity);button.setText(label);button.setTextSize(14);button.setAllCaps(false);button.setTextColor(0xffeeeeee);button.setMinHeight((int)(48*activity.getResources().getDisplayMetrics().density));button.setMinWidth(0);button.setMinimumWidth((int)(44*activity.getResources().getDisplayMetrics().density));button.setPadding(18,0,18,0);android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable();bg.setColor(0xff303641);bg.setCornerRadius(10*activity.getResources().getDisplayMetrics().density);button.setBackground(bg);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,-2);lp.setMargins(3,3,3,3);row.addView(button,lp);return button;}
+    private int dp(int n){return Math.round(n*activity.getResources().getDisplayMetrics().density);}
+    private Button button(LinearLayout row,String label){Button button=new Button(activity);button.setText(label);button.setTextSize(14);button.setAllCaps(false);button.setTextColor(0xffeeeeee);button.setMinHeight((int)(48*activity.getResources().getDisplayMetrics().density));button.setMinWidth(0);button.setMinimumWidth((int)(44*activity.getResources().getDisplayMetrics().density));button.setPadding(dp(12),0,dp(12),0);android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable();bg.setColor(0xff303641);bg.setCornerRadius(10*activity.getResources().getDisplayMetrics().density);button.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x3378aaff),bg,null));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,-2);lp.setMargins(dp(3),dp(3),dp(3),dp(3));row.addView(button,lp);return button;}
     private void modifier(LinearLayout row,String label,int symbol){Button button=button(row,label);modifiers.put(symbol,button);button.setOnClickListener(view->{keyboard.toggle(symbol);refresh();});}
     private boolean result(boolean accepted){
         if(!accepted)android.widget.Toast.makeText(activity,activity.getString(R.string.ml_input_unavailable),android.widget.Toast.LENGTH_SHORT).show();refresh();return accepted;
     }
-    private void refresh(){for(Map.Entry<Integer,Button> entry:modifiers.entrySet()){boolean selected=keyboard.selected(entry.getKey());entry.getValue().setTextColor(selected?0xff7fcaff:0xffeeeeee);entry.getValue().setSelected(selected);}}
+    private void refresh(){for(Map.Entry<Integer,Button> entry:modifiers.entrySet()){boolean selected=keyboard.selected(entry.getKey());entry.getValue().setTextColor(selected?0xffffffff:0xffeeeeee);entry.getValue().setBackgroundTintList(android.content.res.ColorStateList.valueOf(selected?0xff3679e8:0xff303641));entry.getValue().setSelected(selected);}}
     private void reserve(){reserved.accept(panel.getVisibility()==View.VISIBLE?panel.getHeight()+imeBottom:0);}
-    void toggle(){if(panel.getVisibility()==View.VISIBLE&&imeBottom>0)hide();else show();}
+    void toggle(){if(panel.getVisibility()==View.VISIBLE)hide();else show();}
     void show(){panel.setVisibility(View.VISIBLE);input.requestFocus();input.post(()->showIme(10));reserve();}
     private void showIme(int retries){
         if(panel.getVisibility()!=View.VISIBLE)return;
