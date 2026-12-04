@@ -80,6 +80,9 @@ final class PerformancePanel {
             tr("PCM drops / underruns","PCM 丢弃 / 欠载")+"\n"+metric("hp_audio_pcm_drops","")+" / "+metric("hp_audio_underruns","")+"\n\n"+
             tr("Audio ingress mean / peak","音频接收排队平均 / 峰值")+"\n"+metric("hp_audio_net_wait_ms","ms")+" / "+metric("hp_audio_net_max_ms","ms")+"\n\n"+
             tr("Audio ingress drops","音频接收队列丢包")+"\n"+metric("hp_audio_net_drops","")+"\n\n"+
+            tr("Video capacity / queued packets","视频缓存容量 / 排队包数")+"\n"+metric("hp_video_capacity_mb","MiB")+" / "+metric("hp_queue","")+" / "+metric("hp_video_queue_capacity","")+"\n\n"+
+            tr("Oldest video packet / warning target","最旧视频包等待 / 警告目标")+"\n"+metric("hp_video_oldest_ms","ms")+" / "+metric("hp_video_delay_target_ms","ms")+"\n\n"+
+            tr("Audio buffer / PCM queue","音频缓冲 / PCM 排队")+"\n"+metric("hp_audio_buffer_ms","ms")+" / "+metric("hp_audio_pcm_queue_ms","ms")+"\n\n"+
             tr("Video ingress drops","视频接收队列丢包")+"\n"+metric("hp_queue_drops","")+"\n\n"+
             tr("Audio decoder starts","音频解码器启动次数")+"\n"+metric("hp_audio_attempts","")+"\n\n"+
             tr("System thermal status","系统热状态")+"\n"+thermal()+"\n\n"+
