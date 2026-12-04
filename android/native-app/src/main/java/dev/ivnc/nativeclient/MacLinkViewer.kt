@@ -17,6 +17,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.function.Supplier
@@ -90,7 +92,7 @@ class MacLinkViewer(private val activity: Activity, private val root: FrameLayou
         SideEffect { current.hashCode() }
     }
     @Composable private fun Key(label:String,description:String,onClick:()->Unit){
-        TextButton(onClick=onClick,modifier=Modifier.size(54.dp,48.dp),contentPadding=PaddingValues(0.dp),shape=RoundedCornerShape(12.dp)){
+        TextButton(onClick=onClick,modifier=Modifier.size(54.dp,48.dp).semantics { contentDescription=description },contentPadding=PaddingValues(0.dp),shape=RoundedCornerShape(12.dp)){
             Text(label,fontSize=if(label.length>4)11.sp else 15.sp,modifier=Modifier)
         }
     }
