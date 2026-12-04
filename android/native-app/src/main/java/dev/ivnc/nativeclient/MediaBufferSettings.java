@@ -1,0 +1,13 @@
+package dev.ivnc.nativeclient;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+final class MediaBufferSettings {
+    record Config(int videoMb,int videoDelayMs,int audioMs,boolean adaptive) {
+        Config {videoMb=Math.max(4,Math.min(64,videoMb));videoDelayMs=Math.max(20,Math.min(500,videoDelayMs));audioMs=Math.max(200,Math.min(2000,audioMs));}
+    }
+    static volatile Config current=new Config(16,100,500,true);
+    static void load(Context c){SharedPreferences p=c.getSharedPreferences("maclink-media",0);current=new Config(p.getInt("videoMb",16),p.getInt("videoDelayMs",100),p.getInt("audioMs",500),p.getBoolean("adaptive",true));}
+    static void save(Context c,Config v){current=v;c.getSharedPreferences("maclink-media",0).edit().putInt("videoMb",v.videoMb()).putInt("videoDelayMs",v.videoDelayMs()).putInt("audioMs",v.audioMs()).putBoolean("adaptive",v.adaptive()).apply();}
+}
