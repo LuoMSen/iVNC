@@ -62,6 +62,14 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
             if(isFinishing()||isDestroyed())return;
             if(list==null){android.widget.Toast.makeText(this,tr("Could not unlock devices","无法解锁设备列表"),android.widget.Toast.LENGTH_LONG).show();return;}
             String[] labels=new String[list.size()];for(int i=0;i<list.size();i++){ConnectionProfile p=list.get(i).profile;labels[i]=p.host+":"+p.port+" · "+p.username;}
+            if(!synthetic){MacLinkDeviceList.show(this,labels,(i,action)->{
+                if(action==3){selectedDevice=null;host.setText("");port.setText("5900");user.setText("");password.setText("");connectionDialog();return;}
+                if(i<0||i>=list.size())return;
+                DeviceStore.Device device=list.get(i);
+                if(action==0){loadDevice(device.profile);connect();}
+                else if(action==1){loadDevice(device.profile);connectionDialog();}
+                else if(action==2)saved.removeDevice(device,ok->{showHome();if(!ok)android.widget.Toast.makeText(this,tr("Removal failed","删除失败"),android.widget.Toast.LENGTH_LONG).show();});
+            });return;}
             new AlertDialog.Builder(this).setTitle(tr("Saved Macs","已保存的 Mac")).setItems(labels,(d,i)->{
                 DeviceStore.Device device=list.get(i);
                 new AlertDialog.Builder(this).setTitle(device.profile.host).setItems(new String[]{tr("Connect","连接"),tr("Edit","编辑"),tr("Remove","删除")},(choice,action)->{
