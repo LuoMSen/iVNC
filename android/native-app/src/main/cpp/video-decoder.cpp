@@ -67,6 +67,7 @@ int VideoDecoder::decodePacket(AVPacket* packet,int64_t timestamp,int stripe,boo
     if(!codec_||!packet||stripe<0||stripe>=stripes_||packet->size<1||packet->size>4194304)return -1;
     packet->pts = packet->dts = timestamp;
     int error;
+    if(pending_.size()>=128 && pending_.find(timestamp)==pending_.end())return -4;
     try { pending_[timestamp] = stripe; }
     catch (...) { return AVERROR(ENOMEM); }
     error = avcodec_send_packet(codec_, packet);
