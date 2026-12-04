@@ -53,7 +53,7 @@ void VideoDecoder::setWindow(ANativeWindow* window) {
     window_ = window; // Incoming reference is owned even when the address is unchanged.
     if (previous) ANativeWindow_release(previous);
     dirty_ = true; // A replacement Surface needs the current composition even without new video.
-    surfaceWidth_=surfaceHeight_=0;
+    surfaceWidth_=0;surfaceHeight_=0;
     if (window_) ANativeWindow_setBuffersGeometry(window_, width_, height_, WINDOW_FORMAT_RGBA_8888);
 }
 
@@ -161,11 +161,11 @@ int VideoDecoder::postPrepared() {
         if (ANativeWindow_setBuffersGeometry(window_, width_, height_, WINDOW_FORMAT_RGBA_8888) != 0) return 0;
     }
     ANativeWindow_Buffer buffer;
-    if (ANativeWindow_lock(window_, &buffer, nullptr) != 0) { surfaceWidth_=surfaceHeight_=0; return 0; }
+    if (ANativeWindow_lock(window_, &buffer, nullptr) != 0) { surfaceWidth_=0;surfaceHeight_=0; return 0; }
     surfaceWidth_=buffer.width; surfaceHeight_=buffer.height;
     if (!buffer.bits || buffer.format != WINDOW_FORMAT_RGBA_8888 || buffer.stride < width_ || buffer.width != width_ || buffer.height != height_) {
         ANativeWindow_unlockAndPost(window_);
-        surfaceWidth_=surfaceHeight_=0;
+        surfaceWidth_=0;surfaceHeight_=0;
         return 0;
     }
     if (buffer.stride == width_) {
@@ -175,7 +175,7 @@ int VideoDecoder::postPrepared() {
             memcpy(static_cast<uint8_t*>(buffer.bits) + size_t(row) * buffer.stride * 4,
                 presentation_.data() + size_t(row) * width_ * 4, size_t(width_) * 4);
     }
-    if (ANativeWindow_unlockAndPost(window_) != 0) { surfaceWidth_=surfaceHeight_=0; return 0; }
+    if (ANativeWindow_unlockAndPost(window_) != 0) { surfaceWidth_=0;surfaceHeight_=0; return 0; }
     prepared_ = false;
     return 0x10000;
 }
@@ -183,7 +183,7 @@ int VideoDecoder::postPrepared() {
 void VideoDecoder::dimensions(int* out) const {
     out[0]=decodedWidth_;out[1]=decodedHeight_;out[2]=0;out[3]=0;
     if (!seen_.empty() && std::all_of(seen_.begin(),seen_.end(),[](bool seen){return seen;})){out[2]=width_;out[3]=height_;}
-    out[4]=surfaceWidth_;out[5]=surfaceHeight_;
+    out[4]=surfaceWidth_.load();out[5]=surfaceHeight_.load();
 }
 
 const uint8_t* VideoDecoder::snapshot(int& width,int& height) const {
