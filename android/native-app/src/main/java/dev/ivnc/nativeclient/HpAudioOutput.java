@@ -23,9 +23,13 @@ final class HpAudioOutput implements AutoCloseable {
     }
     void volume(float value){volume=Math.max(0f,Math.min(1f,value));}
     long drops(){return drops.get();}
+    private volatile long writtenBytes;
+    private volatile int underruns;
+    boolean alive(){return running;}
+    String metrics(){return " hp_audio_written_bytes="+writtenBytes+" hp_audio_pcm_drops="+drops.get()+" hp_audio_underruns="+underruns+" hp_audio_output_alive="+(running?1:0);}
     boolean offer(byte[] pcm){
         if(!running||pcm==null||pcm.length==0||pcm.length%(channels*2)!=0||pcm.length>rate*channels*2/10)return false;
-        if(!queue.offer(pcm.clone())){drops.incrementAndGet();return false;}return true;
+        byte[] copy=pcm.clone();if(!queue.offer(copy)){queue.poll();drops.incrementAndGet();return queue.offer(copy);}return true;
     }
     private void play(){
         AudioTrack track=null;
@@ -39,12 +43,12 @@ final class HpAudioOutput implements AutoCloseable {
             if(track.getState()!=AudioTrack.STATE_INITIALIZED)return;
             track.play();
             while(running){
+                track.setVolume(muted?0f:volume);underruns=track.getUnderrunCount();
                 byte[] pcm=queue.poll(50,TimeUnit.MILLISECONDS);if(pcm==null)continue;
-                track.setVolume(muted?0f:volume);
                 int at=0;
                 while(running&&at<pcm.length){
                     int n=track.write(pcm,at,pcm.length-at,AudioTrack.WRITE_NON_BLOCKING);
-                    if(n<0)return;if(n==0)Thread.sleep(2);else at+=n;
+                    if(n<0)return;if(n==0)Thread.sleep(2);else {at+=n;writtenBytes+=n;}
                 }
             }
         }catch(InterruptedException ignored){}catch(RuntimeException ignored){}
