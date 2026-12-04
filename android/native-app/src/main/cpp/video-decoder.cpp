@@ -39,6 +39,7 @@ VideoDecoder::~VideoDecoder() {
 void VideoDecoder::setWindow(ANativeWindow* window) {
     if (window_) ANativeWindow_release(window_);
     dirty_ = true; // A replacement Surface needs the current composition even without new video.
+    surfaceWidth_=surfaceHeight_=0;
     window_ = window; // Ownership of the acquired reference passes to this decoder.
     if (window_) ANativeWindow_setBuffersGeometry(window_, width_, height_, WINDOW_FORMAT_RGBA_8888);
 }
@@ -88,6 +89,7 @@ int VideoDecoder::paint(int stripe) {
     if (sws_scale(scaler_, frame_->data, frame_->linesize, 0, frame_->height, destinations, strides) <= 0) return -7;
     memcpy(pixels_.data() + size_t(y) * width_ * 4, scratch_.data(),
         size_t(std::min(frame_->height, height_ - y)) * width_ * 4);
+    decodedWidth_=frame_->width; decodedHeight_=frame_->height;
     seen_[stripe] = true;
     dirty_ = true;
     return 0;
@@ -105,6 +107,7 @@ int VideoDecoder::present() {
     ANativeWindow_setBuffersGeometry(window_, width_, height_, WINDOW_FORMAT_RGBA_8888);
     ANativeWindow_Buffer buffer;
     if (ANativeWindow_lock(window_, &buffer, nullptr) != 0) return 0;
+    surfaceWidth_=buffer.width; surfaceHeight_=buffer.height;
     if (buffer.width < width_ || buffer.height < height_) {
         ANativeWindow_unlockAndPost(window_);
         return 0;
@@ -115,4 +118,10 @@ int VideoDecoder::present() {
     ANativeWindow_unlockAndPost(window_);
     dirty_ = false;
     return 0x10000;
+}
+
+void VideoDecoder::dimensions(int* out) const {
+    out[0]=decodedWidth_;out[1]=decodedHeight_;out[2]=0;out[3]=0;
+    if (!seen_.empty() && std::all_of(seen_.begin(),seen_.end(),[](bool seen){return seen;})){out[2]=width_;out[3]=height_;}
+    out[4]=surfaceWidth_;out[5]=surfaceHeight_;
 }
