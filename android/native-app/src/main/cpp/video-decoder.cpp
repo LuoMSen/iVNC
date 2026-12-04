@@ -67,22 +67,22 @@ int VideoDecoder::decodePacket(AVPacket* packet,int64_t timestamp,int stripe,boo
     if(!codec_||!packet||stripe<0||stripe>=stripes_||packet->size<1||packet->size>4194304)return -1;
     packet->pts = packet->dts = timestamp;
     int error;
-    if(pending_.size()>=128 && pending_.find(timestamp)==pending_.end())return -4;
-    try { pending_[timestamp] = stripe; }
-    catch (...) { return AVERROR(ENOMEM); }
+    Pending* slot=nullptr;
+    for(auto& item:pending_){if(item.used&&item.timestamp==timestamp){slot=&item;break;}if(!item.used&&!slot)slot=&item;}
+    if(!slot)return -4;
+    *slot=Pending{timestamp,stripe,true};
     error = avcodec_send_packet(codec_, packet);
-    if (error < 0) { pending_.erase(timestamp); return error; }
+    if (error < 0) { slot->used=false; return error; }
     int result = 0;
     while ((error = avcodec_receive_frame(codec_, frame_)) >= 0) {
-        auto entry = pending_.find(frame_->pts);
-        if (entry == pending_.end()) { av_frame_unref(frame_); return -3; }
-        int painted = paint(entry->second);
-        pending_.erase(entry);
+        auto entry=std::find_if(pending_.begin(),pending_.end(),[this](const Pending& item){return item.used&&item.timestamp==frame_->pts;});
+        if(entry==pending_.end()){av_frame_unref(frame_);return -3;}
+        int painted=paint(entry->stripe);
+        entry->used=false;
         av_frame_unref(frame_);
         if (painted < 0) return painted;
         result = ((result & 0xffff) + 1) | (result & 0x10000) | painted;
     }
-    if (pending_.size() > 128) return -4;
     if (error != AVERROR(EAGAIN) && error != AVERROR_EOF) return error;
     if (render) result |= present();
     return result;
