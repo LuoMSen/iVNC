@@ -5,6 +5,8 @@ import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -23,7 +25,7 @@ class MacLinkHud(private val activity:Activity,private val root:FrameLayout){
     private val view=ComposeView(activity)
     private val prefs=activity.getSharedPreferences("maclink-hud",0)
     private var report by mutableStateOf("")
-    private var compact by mutableStateOf(prefs.getBoolean("compact",false))
+    private var compact by mutableStateOf(prefs.getBoolean("compact-v2",true))
     private var x=prefs.getFloat("x",0f).coerceIn(0f,1f)
     private var y=prefs.getFloat("y",0f).coerceIn(0f,1f)
     private var dragX=0f
@@ -39,7 +41,7 @@ class MacLinkHud(private val activity:Activity,private val root:FrameLayout){
         view.setContent{
             MaterialTheme(colorScheme=darkColorScheme()){
                 Surface(shape=RoundedCornerShape(12.dp),color=Color(0xb3000000)){
-                    Column(Modifier.padding(10.dp),verticalArrangement=Arrangement.spacedBy(3.dp)){
+                    Column(Modifier.widthIn(max=360.dp).heightIn(max=(activity.resources.configuration.screenHeightDp*.75f).dp).padding(10.dp),verticalArrangement=Arrangement.spacedBy(3.dp)){
                         Row(verticalAlignment=Alignment.CenterVertically){
                             Text(report.lineSequence().firstOrNull().orEmpty(),color=Color(0xff8de6ae),fontSize=12.sp,fontFamily=FontFamily.Monospace,
                                 modifier=Modifier.pointerInput(Unit){
@@ -48,13 +50,13 @@ class MacLinkHud(private val activity:Activity,private val root:FrameLayout){
                                         x=((dragX-dp(12))/maxX()).coerceIn(0f,1f);y=((dragY-dp(12))/maxY()).coerceIn(0f,1f);place()
                                     }
                                 }.padding(vertical=10.dp))
-                            TextButton(onClick={compact=!compact;prefs.edit().putBoolean("compact",compact).apply()},contentPadding=PaddingValues(0.dp),modifier=Modifier.size(48.dp,48.dp)){
+                            TextButton(onClick={compact=!compact;prefs.edit().putBoolean("compact-v2",compact).apply()},contentPadding=PaddingValues(0.dp),modifier=Modifier.size(48.dp,48.dp)){
                                 Text(if(compact)"+" else "−",color=Color.White)
                             }
                         }
                         val lines=report.lines().drop(1)
-                        val shown=if(compact)lines.filter{it.startsWith("接收帧率")||it.startsWith("Received frames")||it.startsWith("平板屏幕")||it.startsWith("Pad display")||it.startsWith("画面提交")||it.startsWith("Surface posts")} else lines
-                        shown.forEach{Text(it,color=Color(0xffedf1f7),fontSize=12.sp,fontFamily=FontFamily.Monospace)}
+                        val shown=if(compact)lines.filter{line->listOf("HPSS 协商视频","HPSS negotiated video","接收帧率","Received frames","平板屏幕","Pad display","画面提交","Surface posts","解码调用","Decode call").any{line.startsWith(it)}} else lines
+                        Column(Modifier.weight(1f,fill=false).verticalScroll(rememberScrollState())){shown.forEach{Text(it,color=Color(0xffedf1f7),fontSize=12.sp,fontFamily=FontFamily.Monospace)}}
                     }
                 }
             }
