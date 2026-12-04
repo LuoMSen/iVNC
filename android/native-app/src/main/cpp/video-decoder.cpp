@@ -43,10 +43,11 @@ VideoDecoder::~VideoDecoder() {
 }
 
 void VideoDecoder::setWindow(ANativeWindow* window) {
-    if (window_) ANativeWindow_release(window_);
+    ANativeWindow* previous = window_;
+    window_ = window; // Incoming reference is owned even when the address is unchanged.
+    if (previous) ANativeWindow_release(previous);
     dirty_ = true; // A replacement Surface needs the current composition even without new video.
     surfaceWidth_=surfaceHeight_=0;
-    window_ = window; // Ownership of the acquired reference passes to this decoder.
     if (window_) ANativeWindow_setBuffersGeometry(window_, width_, height_, WINDOW_FORMAT_RGBA_8888);
 }
 
@@ -58,7 +59,8 @@ int VideoDecoder::decode(const uint8_t* bytes, int size, int64_t timestamp, int 
     if (error < 0) { av_packet_free(&packet); return error; }
     memcpy(packet->data, bytes, size); // av_new_packet supplies the required zero padding.
     packet->pts = packet->dts = timestamp;
-    pending_[timestamp] = stripe;
+    try { pending_[timestamp] = stripe; }
+    catch (...) { av_packet_free(&packet); return AVERROR(ENOMEM); }
     error = avcodec_send_packet(codec_, packet);
     av_packet_free(&packet);
     if (error < 0) { pending_.erase(timestamp); return error; }
@@ -114,10 +116,11 @@ int VideoDecoder::present() {
     // TextureView may resize or replace its surface while the user zooms or switches apps.
     // Reassert stream buffer dimensions and skip transient presentation failures; decoding
     // continues so the next foreground surface can display a current picture immediately.
-    if (surfaceWidth_ != width_ || surfaceHeight_ != height_)
-        ANativeWindow_setBuffersGeometry(window_, width_, height_, WINDOW_FORMAT_RGBA_8888);
+    if (surfaceWidth_ != width_ || surfaceHeight_ != height_) {
+        if (ANativeWindow_setBuffersGeometry(window_, width_, height_, WINDOW_FORMAT_RGBA_8888) != 0) return 0;
+    }
     ANativeWindow_Buffer buffer;
-    if (ANativeWindow_lock(window_, &buffer, nullptr) != 0) return 0;
+    if (ANativeWindow_lock(window_, &buffer, nullptr) != 0) { surfaceWidth_=surfaceHeight_=0; return 0; }
     surfaceWidth_=buffer.width; surfaceHeight_=buffer.height;
     if (!buffer.bits || buffer.format != WINDOW_FORMAT_RGBA_8888 || buffer.stride < width_ || buffer.width != width_ || buffer.height != height_) {
         ANativeWindow_unlockAndPost(window_);
