@@ -3,6 +3,7 @@
 #include <android/native_window.h>
 #include <cstdint>
 #include <array>
+#include <mutex>
 #include <vector>
 extern "C" {
 #include <libavcodec/avcodec.h>
@@ -21,6 +22,8 @@ public:
     int decodePacket(AVPacket* packet, int64_t timestamp, int stripe, bool render);
     // Posts the latest composition once; unchanged stripes retain their previous pixels.
     int present();
+    int preparePresentation();
+    int postPrepared();
     void dimensions(int* out) const;
     const uint8_t* snapshot(int& width,int& height) const;
     int decodedWidth_=0, decodedHeight_=0, surfaceWidth_=0, surfaceHeight_=0;
@@ -28,6 +31,7 @@ private:
     int paint(int stripe);
     int width_, height_, stripes_;
     bool dirty_ = false;
+    bool prepared_ = false;
     AVCodecContext* codec_ = nullptr;
     AVFrame* frame_ = nullptr;
     SwsContext* scaler_ = nullptr;
