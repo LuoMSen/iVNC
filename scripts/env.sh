@@ -1,7 +1,12 @@
 #!/bin/bash
 # Project-local tool environment; source only from the project's command wrappers.
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-export JAVA_HOME="$PROJECT_ROOT/.dev/jdk/Contents/Home"
+if [[ -x "$PROJECT_ROOT/.dev/jdk/Contents/Home/bin/java" ]]; then
+  export JAVA_HOME="$PROJECT_ROOT/.dev/jdk/Contents/Home"
+elif [[ -z "${JAVA_HOME:-}" || ! -x "$JAVA_HOME/bin/java" ]]; then
+  echo "Java 17 required; bootstrap the local JDK or set JAVA_HOME" >&2
+  return 1
+fi
 export ANDROID_HOME="$PROJECT_ROOT/.dev/android-sdk"
 export ANDROID_SDK_ROOT="$ANDROID_HOME"
 export ANDROID_USER_HOME="$PROJECT_ROOT/.dev/android-user"
