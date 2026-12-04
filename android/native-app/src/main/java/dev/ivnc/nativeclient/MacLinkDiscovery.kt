@@ -13,6 +13,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
@@ -20,6 +21,7 @@ import java.util.function.BiConsumer
 
 object MacLinkDiscovery {
     @JvmStatic fun show(activity:ComponentActivity,selected:BiConsumer<String,Int>){
+        if(activity.isFinishing||activity.isDestroyed)return
         val dialog=ComponentDialog(activity)
         val manager=activity.getSystemService(NsdManager::class.java)
         val results=mutableStateListOf<NsdServiceInfo>()
@@ -47,12 +49,13 @@ object MacLinkDiscovery {
             override fun onStartDiscoveryFailed(type:String,code:Int){activity.runOnUiThread{failed=true}}
             override fun onStopDiscoveryFailed(type:String,code:Int){}
             override fun onServiceFound(info:NsdServiceInfo){activity.runOnUiThread{if(active&&names.add(info.serviceName)){pending.add(info);resolve()}}}
-            override fun onServiceLost(info:NsdServiceInfo){activity.runOnUiThread{names.remove(info.serviceName);results.removeAll{it.serviceName==info.serviceName}}}
+            override fun onServiceLost(info:NsdServiceInfo){activity.runOnUiThread{names.remove(info.serviceName);pending.removeAll{it.serviceName==info.serviceName};results.removeAll{it.serviceName==info.serviceName}}}
         }
         val observer=object:DefaultLifecycleObserver{override fun onStop(owner:LifecycleOwner){dialog.dismiss()}}
         dialog.setOnDismissListener{active=false;pending.clear();activity.lifecycle.removeObserver(observer);if(started)try{manager?.stopServiceDiscovery(listener)}catch(_:RuntimeException){}}
         activity.lifecycle.addObserver(observer)
         val view=ComposeView(dialog.context)
+        view.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
         view.setContent{
             MaterialTheme(colorScheme=darkColorScheme(primary=Color(0xff3679e8),surface=Color(0xff20242c))){
                 Surface(shape=RoundedCornerShape(22.dp)){
@@ -70,7 +73,7 @@ object MacLinkDiscovery {
             }
         }
         dialog.setContentView(view);dialog.window?.setBackgroundDrawableResource(android.R.color.transparent);dialog.show()
-        dialog.window?.setLayout(minOf((520*activity.resources.displayMetrics.density).toInt(),activity.resources.displayMetrics.widthPixels-(32*activity.resources.displayMetrics.density).toInt()),-2)
+        dialog.window?.setLayout(minOf((520*activity.resources.displayMetrics.density).toInt(),(activity.resources.displayMetrics.widthPixels-(32*activity.resources.displayMetrics.density).toInt()).coerceAtLeast(1)),-2)
         try{if(manager==null)failed=true else manager.discoverServices("_rfb._tcp.",NsdManager.PROTOCOL_DNS_SD,listener)}catch(_:RuntimeException){failed=true}
     }
 }
