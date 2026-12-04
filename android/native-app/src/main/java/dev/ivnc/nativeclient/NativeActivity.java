@@ -407,6 +407,8 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
                     }catch(IllegalArgumentException invalid){w.setError(tr("Invalid dimensions","分辨率超出允许范围"));}
                 }));dialog.show();break;
             }
+            case "hide-toolbar":if(composeViewer!=null)composeViewer.setHidden(true);break;
+            case "immersive-view":hudEnabled=false;getSharedPreferences("maclink-video",0).edit().putBoolean("live-hud",false).apply();refreshHud();if(composeViewer!=null)composeViewer.setHidden(true);break;
             case "hud":hudEnabled=!hudEnabled;getSharedPreferences("maclink-video",0).edit().putBoolean("live-hud",hudEnabled).apply();refreshHud();break;
             case "snapshot":exportSnapshot();break;
             case "performance":if(performancePanel==null)performancePanel=new PerformancePanel(this);performancePanel.show();break;
