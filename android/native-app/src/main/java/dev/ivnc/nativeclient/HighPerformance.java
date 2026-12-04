@@ -125,7 +125,7 @@ final class HighPerformance implements AutoCloseable {
     private static void observe(long[] histogram,long ns){histogram[(int)Math.min(histogram.length-1,Math.max(0,ns/250000L))]++;}
     private static double percentile(long[] histogram,int percent){long total=0;for(long n:histogram)total+=n;if(total==0)return 0;long rank=(total*percent+99)/100;for(int i=0;i<histogram.length;i++){rank-=histogram[i];if(rank<=0)return (i+1)*0.25;}return 32.25;}
     private long backlogSince,backlogRecoveries;
-    private boolean catchUp;
+    private volatile boolean catchUp;
     private long started=now(),lastPicture=started,lastPacket=started,lastPost,lastRate,lastReport,posts,packets,pictures,authFailures;
     private final long[] highest={-1,-1},lsr=new long[2],senderAt=new long[2];private int recoveries;private long recoveryWindow=now();
     HighPerformance(String address,Surface surface,NativeRfb.Events events)throws Exception{
@@ -197,7 +197,8 @@ final class HighPerformance implements AutoCloseable {
         try{while(running&&!failed.get()){
             long begin=System.nanoTime();
             if(begin<nextPostNs){java.util.concurrent.TimeUnit.NANOSECONDS.sleep(nextPostNs-begin);continue;}
-            nextPostNs=nextPostNs==0||begin-nextPostNs>=postIntervalNs?begin+postIntervalNs:nextPostNs+postIntervalNs;
+            long interval=catchUp?postIntervalNs*2:postIntervalNs;
+            nextPostNs=nextPostNs==0||begin-nextPostNs>=interval?begin+interval:nextPostNs+interval;
             synchronized(renderGate){
                 long handle,epoch;
                 synchronized(decodeGate){if(!running||failed.get()||answer==null||answer!=decoderFormat||decoder==0)continue;handle=decoder;epoch=audioEpoch;}
