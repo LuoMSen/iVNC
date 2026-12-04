@@ -23,7 +23,7 @@ final class HpAudioDecoder implements AutoCloseable {
     HpAudioDecoder(Consumer<String> status){
         this.status=status;worker=new Thread(this::decode,"maclink-aac");worker.start();
     }
-    void offer(int seq,byte[] au){if(running&&au.length>0&&au.length<=4096)queue.offer(seq,au);}
+    void offer(int seq,long timestamp,byte[] au){if(running&&au.length>0&&au.length<=4096)queue.offer(seq,timestamp,au);}
     boolean alive(){return running;}
     String metrics(){synchronized(queue){return " hp_audio_late="+queue.late+" hp_audio_skipped="+queue.skipped+" hp_audio_overflow="+queue.overflow+" hp_audio_pcm_bytes="+pcmBytes+" hp_audio_submitted="+submittedUnits+" hp_audio_decoded="+decodedUnits+" hp_audio_decoder_alive="+(running?1:0)+(sink==null?"":sink.metrics());}}
     private void decode(){
@@ -37,11 +37,11 @@ final class HpAudioDecoder implements AutoCloseable {
             String name=new android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS).findDecoderForFormat(format);
             codec=name==null?MediaCodec.createDecoderByType("audio/mp4a-latm"):MediaCodec.createByCodecName(name);codec.configure(format,null,null,0);codec.start();
             status.accept("HP audio decoder started: "+codec.getName());
-            MediaCodec.BufferInfo info=new MediaCodec.BufferInfo();byte[] pending=null;long pts=0;boolean reported=false;long pendingSince=0,lastOutput=android.os.SystemClock.elapsedRealtime(),firstOutstanding=0;
+            MediaCodec.BufferInfo info=new MediaCodec.BufferInfo();HpAudioJitter.Unit pending=null;long pts=0,previousIndex=-1;boolean reported=false;long pendingSince=0,lastOutput=android.os.SystemClock.elapsedRealtime(),firstOutstanding=0;
             while(running){
                 if(output!=null&&!output.alive())throw new IllegalStateException("audio output stopped");
-                if(pending==null){pending=queue.poll(android.os.SystemClock.elapsedRealtime());if(pending==null)Thread.sleep(5);else pendingSince=android.os.SystemClock.elapsedRealtime();}
-                if(pending!=null){int i=codec.dequeueInputBuffer(0);if(i>=0){ByteBuffer b=codec.getInputBuffer(i);if(b==null||b.capacity()<pending.length)throw new IllegalStateException("audio input capacity");b.clear();b.put(pending);codec.queueInputBuffer(i,0,pending.length,pts,0);pts+=20000;pending=null;submittedUnits++;if(firstOutstanding==0)firstOutstanding=android.os.SystemClock.elapsedRealtime();}}
+                if(pending==null){pending=queue.pollUnit(android.os.SystemClock.elapsedRealtime());if(pending==null)Thread.sleep(5);else pendingSince=android.os.SystemClock.elapsedRealtime();}
+                if(pending!=null){int i=codec.dequeueInputBuffer(0);if(i>=0){ByteBuffer b=codec.getInputBuffer(i);if(b==null||b.capacity()<pending.data().length)throw new IllegalStateException("audio input capacity");b.clear();b.put(pending.data());if(previousIndex>=0)pts+=Math.max(1,pending.index()-previousIndex)*20000L;previousIndex=pending.index();codec.queueInputBuffer(i,0,pending.length,pts,0);pending=null;submittedUnits++;if(firstOutstanding==0)firstOutstanding=android.os.SystemClock.elapsedRealtime();}}
                 long now=android.os.SystemClock.elapsedRealtime();
                 if(pending!=null&&now-pendingSince>2000)throw new IllegalStateException("audio input stalled");
                 if(firstOutstanding!=0&&now-Math.max(firstOutstanding,lastOutput)>3000)throw new IllegalStateException("audio output stalled");
