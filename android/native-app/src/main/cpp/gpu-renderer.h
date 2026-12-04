@@ -54,10 +54,54 @@ public:
         if(glGetError()!=GL_NO_ERROR){width_=height_=0;return false;}
         width_=width;height_=height;return true;
     }
+    // Draw uploaded planes into the currently bound framebuffer.
+    bool draw420(int x,int y,int w,int h,bool bt709,bool fullRange){
+        if(!width_||!height_||w<1||h<1||eglGetCurrentContext()!=context_)return false;
+        if(!program_){
+            const char* vs=R"(#version 300 es
+out vec2 uv;
+void main(){
+ vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));
+ uv=vec2(p.x,1.0-p.y);
+ gl_Position=vec4(p*2.0-1.0,0.0,1.0);
+})";
+            const char* fs=R"(#version 300 es
+precision highp float;
+in vec2 uv;
+out vec4 color;
+uniform sampler2D planeY,planeU,planeV;
+uniform vec4 rangeParams;
+uniform vec4 coeff;
+void main(){
+ float y=(texture(planeY,uv).r-rangeParams.x)*rangeParams.y;
+ float u=(texture(planeU,uv).r-rangeParams.z)*rangeParams.w;
+ float v=(texture(planeV,uv).r-rangeParams.z)*rangeParams.w;
+ color=vec4(clamp(vec3(y+coeff.x*v,y-coeff.y*u-coeff.z*v,y+coeff.w*u),0.0,1.0),1.0);
+})";
+            GLuint v=compile(GL_VERTEX_SHADER,vs),f=compile(GL_FRAGMENT_SHADER,fs);
+            if(!v||!f){if(v)glDeleteShader(v);if(f)glDeleteShader(f);return false;}
+            GLuint p=glCreateProgram();
+            glAttachShader(p,v);glAttachShader(p,f);glLinkProgram(p);
+            glDeleteShader(v);glDeleteShader(f);
+            GLint ok=0;glGetProgramiv(p,GL_LINK_STATUS,&ok);
+            if(!ok){glDeleteProgram(p);return false;}
+            program_=p;glGenVertexArrays(1,&vao_);
+        }
+        glViewport(x,y,w,h);glUseProgram(program_);glBindVertexArray(vao_);
+        const char* names[]={"planeY","planeU","planeV"};
+        for(int i=0;i<3;i++){glActiveTexture(GL_TEXTURE0+i);glBindTexture(GL_TEXTURE_2D,textures_[i]);glUniform1i(glGetUniformLocation(program_,names[i]),i);}
+        glUniform4f(glGetUniformLocation(program_,"rangeParams"),fullRange?0.f:16.f/255.f,fullRange?1.f:255.f/219.f,128.f/255.f,fullRange?1.f:255.f/224.f);
+        if(bt709)glUniform4f(glGetUniformLocation(program_,"coeff"),1.5748f,0.187324f,0.468124f,1.8556f);
+        else glUniform4f(glGetUniformLocation(program_,"coeff"),1.402f,0.344136f,0.714136f,1.772f);
+        glDrawArrays(GL_TRIANGLES,0,3);
+        glBindVertexArray(0);glUseProgram(0);glActiveTexture(GL_TEXTURE0);
+        return glGetError()==GL_NO_ERROR;
+    }
     bool swap(){return surface_!=EGL_NO_SURFACE&&eglSwapBuffers(display_,surface_)==EGL_TRUE;}
     void close(){
         if(display_==EGL_NO_DISPLAY)return;
-        if(context_!=EGL_NO_CONTEXT&&eglGetCurrentContext()==context_)glDeleteTextures(3,textures_);
+        if(context_!=EGL_NO_CONTEXT&&eglGetCurrentContext()==context_){glDeleteTextures(3,textures_);if(program_)glDeleteProgram(program_);if(vao_)glDeleteVertexArrays(1,&vao_);}
+        program_=vao_=0;
         for(auto& texture:textures_)texture=0;
         width_=height_=0;
         eglMakeCurrent(display_,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT);
@@ -67,6 +111,8 @@ public:
         surface_=EGL_NO_SURFACE;context_=EGL_NO_CONTEXT;display_=EGL_NO_DISPLAY;
     }
 private:
+    static GLuint compile(GLenum type,const char* source){GLuint shader=glCreateShader(type);if(!shader)return 0;glShaderSource(shader,1,&source,nullptr);glCompileShader(shader);GLint ok=0;glGetShaderiv(shader,GL_COMPILE_STATUS,&ok);if(!ok){glDeleteShader(shader);return 0;}return shader;}
+    GLuint program_=0,vao_=0;
     GLuint textures_[3]={};
     int width_=0,height_=0;
     EGLDisplay display_=EGL_NO_DISPLAY;
