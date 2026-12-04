@@ -32,7 +32,7 @@ final class NativeConnection implements AutoCloseable {
     private final Runnable retry=()->start();
     private void cancelRetry(){main.removeCallbacks(retry);}
     private void retryLater(){
-        cancelRetry();cancelTimeout();if(!wanted||!foreground||surface==null){state=wanted?State.PAUSED:(state==State.FAILED?State.FAILED:State.IDLE);return;}
+        cancelRetry();cancelTimeout();if(closed||!wanted||!foreground||surface==null||!surface.isValid()){state=wanted?State.PAUSED:(state==State.FAILED?State.FAILED:State.IDLE);return;}
         if(retries>=RETRY_MS.length){wanted=false;state=State.FAILED;events.event("error","Automatic reconnect limit reached; connect manually.");return;}
         state=State.RETRY_WAIT;long delay=RETRY_MS[retries++];events.event("status","Reconnecting in "+(delay/1000)+"s ("+retries+"/"+RETRY_MS.length+")");main.postDelayed(retry,delay);
     }
@@ -43,9 +43,9 @@ final class NativeConnection implements AutoCloseable {
     }
     ConnectionProfile profile(){return profile;}
     void rememberCurrent(ConnectionProfile saved){if(profile!=null&&profile.matches(saved.host,saved.port,saved.username))profile=saved;}
-    void connect(ConnectionProfile profile){suspend();this.profile=profile;wanted=true;retries=0;start();}
+    void connect(ConnectionProfile profile){if(closed)return;suspend();this.profile=profile;wanted=true;retries=0;start();}
     void foreground(boolean visible){if(closed||foreground==visible)return;foreground=visible;if(visible){retries=0;start();}else {suspend();state=wanted?State.PAUSED:State.IDLE;}}
-    void surface(Surface surface){if(this.surface!=surface){suspend();Surface old=this.surface;this.surface=surface;if(old!=null)worker.execute(old::release);if(surface==null)state=wanted?State.PAUSED:State.IDLE;}start();}
+    void surface(Surface surface){if(closed){if(surface!=null)surface.release();return;}if(this.surface!=surface){suspend();Surface old=this.surface;this.surface=surface;if(old!=null)worker.execute(old::release);if(surface==null)state=wanted?State.PAUSED:State.IDLE;}start();}
     void disconnect(){wanted=false;profile=null;suspend();state=State.IDLE;}
     void input(LongConsumer action){synchronized(lifetime){if(handle!=0)action.accept(handle);}}
     boolean keys(int[] keys){synchronized(lifetime){return handle!=0&&NativeRfb.keys(handle,keys);}}
@@ -64,7 +64,7 @@ final class NativeConnection implements AutoCloseable {
                         if(kind.equals("error")&&permanentFailure(value)){wanted=false;state=State.FAILED;cancelTimeout();}
                         if(kind.equals("error"))events.event("status","Connection failure: "+value);
                         if(kind.equals("frames")&&wanted){long now=android.os.SystemClock.elapsedRealtime();if(state!=State.STREAMING)streamingSince=now;if(now-streamingSince>=30000)retries=0;state=State.STREAMING;cancelTimeout();}
-                        if(kind.equals("status")&&value.equals("Native connection ended")){started=false;events.event(kind,value);retryLater();return;}
+                        if(kind.equals("status")&&value.equals("Native connection ended")){events.event(kind,value);return;}
                         events.event(kind,value);
                     });}
                     public void clipboard(byte[] bytes){main.post(()->{if(token==epoch&&foreground)events.clipboard(bytes);});}
@@ -73,8 +73,8 @@ final class NativeConnection implements AutoCloseable {
             }
             NativeRfb.run(session,selected.host,selected.port,selected.username,selected.password,target);}
             catch(RuntimeException|LinkageError failure){main.post(()->{if(token==epoch&&foreground)events.event("error","Native session initialization or execution failed");});}
-            finally{synchronized(lifetime){if(handle==session)handle=0;if(session!=0)NativeRfb.destroy(session);}
-                main.post(()->{if(token==epoch&&foreground&&started){started=false;retryLater();}});
+            finally{try{synchronized(lifetime){if(handle==session)handle=0;if(session!=0)NativeRfb.destroy(session);}}finally{
+                main.post(()->{if(token==epoch&&foreground&&started){started=false;retryLater();}});}
             }
         });
     }
