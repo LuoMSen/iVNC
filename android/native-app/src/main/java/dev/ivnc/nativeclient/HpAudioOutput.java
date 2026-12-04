@@ -11,7 +11,9 @@ final class HpAudioOutput implements AutoCloseable {
     private final ArrayBlockingQueue<byte[]> queue=new ArrayBlockingQueue<>(8);
     private final Thread worker;
     private volatile boolean running=true;
-    private volatile float volume=1f;
+    private static volatile float volume=1f;
+    private static volatile boolean muted=false;
+    static void settings(int percent,boolean mute){volume=Math.max(0,Math.min(100,percent))/100f;muted=mute;}
     private final int rate,channels;
     private final java.util.concurrent.atomic.AtomicLong drops=new java.util.concurrent.atomic.AtomicLong();
     HpAudioOutput(int rate,int channels){
@@ -38,7 +40,7 @@ final class HpAudioOutput implements AutoCloseable {
             track.play();
             while(running){
                 byte[] pcm=queue.poll(50,TimeUnit.MILLISECONDS);if(pcm==null)continue;
-                track.setVolume(volume);
+                track.setVolume(muted?0f:volume);
                 int at=0;
                 while(running&&at<pcm.length){
                     int n=track.write(pcm,at,pcm.length-at,AudioTrack.WRITE_NON_BLOCKING);
