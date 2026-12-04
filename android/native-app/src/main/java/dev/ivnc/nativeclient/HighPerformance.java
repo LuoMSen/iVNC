@@ -18,6 +18,7 @@ final class HighPerformance implements AutoCloseable {
     private final AtomicBoolean closed=new AtomicBoolean();
     private final Surface surface;private final NativeRfb.Events events;private final InetAddress peer;
     private final DatagramSocket[] sockets=new DatagramSocket[2];private final int[] ports={5900,5901};
+    private final int[] receiveBufferBytes=new int[2];
     private final MediaBufferSettings.Config buffers=MediaBufferSettings.current;
     private final ArrayBlockingQueue<Datagram> queue=new ArrayBlockingQueue<>(buffers.videoMb()*512);
     private final ArrayBlockingQueue<Datagram> audioQueue=new ArrayBlockingQueue<>(64);
@@ -104,7 +105,7 @@ final class HighPerformance implements AutoCloseable {
     HighPerformance(String address,Surface surface,NativeRfb.Events events)throws Exception{
         this.surface=surface;this.events=events;peer=InetAddress.getByName(address);
         if(!NativeVideo.AVAILABLE)throw new IllegalStateException("HP decoder unavailable");
-        try{for(int channel=0;channel<2;channel++){sockets[channel]=new DatagramSocket(null);sockets[channel].setReceiveBufferSize(4*1024*1024);sockets[channel].bind(new InetSocketAddress(5900+channel));}}
+        try{for(int channel=0;channel<2;channel++){sockets[channel]=new DatagramSocket(null);sockets[channel].setReceiveBufferSize(channel==0?512*1024:Math.min(8*1024*1024,Math.max(4*1024*1024,buffers.videoMb()*256*1024)));sockets[channel].bind(new InetSocketAddress(5900+channel));receiveBufferBytes[channel]=sockets[channel].getReceiveBufferSize();}}
         catch(Exception error){for(DatagramSocket socket:sockets)if(socket!=null)socket.close();throw error;}
         audioWorker=new Thread(this::pumpAudio,"ivnc-hp-audio-transport");audioWorker.start();worker=new Thread(this::pump,"ivnc-hp-media");active.set(this);worker.start();
         for(int i=0;i<2;i++){final int channel=i;new Thread(()->receive(channel),"ivnc-hp-udp-"+i).start();}
@@ -177,7 +178,7 @@ final class HighPerformance implements AutoCloseable {
             Arrays.fill(decodeHistogram,0);Arrays.fill(presentHistogram,0);decodeMaxNs=presentMaxNs=0;
             events.event("metrics",String.format(java.util.Locale.ROOT,"hp_decode_frame_estimate=%.1f",1000.0*decodedFrameEstimate.size()/elapsed));
             decodedFrameEstimate.clear();receivedFrames.clear();sampleAt=time;samplePosts=posts;samplePictures=pictures;sampleDecoded=decodeNs=presentNs=presentCalls=decodeCalls=queueWaitNs=queueSamples=queuePeak=0;
-            events.event("metrics","hp_posts="+posts+" hp_pictures="+pictures+" hp_packets="+packets+" hp_auth_rejects="+authFailures+" hp_queue="+queue.size()+" hp_decode_errors="+decodeErrors+audioMetrics+" hp_video_capacity_mb="+buffers.videoMb()+" hp_video_queue_capacity="+(queue.size()+queue.remainingCapacity())+" hp_video_delay_target_ms="+buffers.videoDelayMs()+" hp_video_oldest_ms="+oldestVideoMs()+" hp_video_catchup="+(catchUp?1:0)+" hp_video_backlog_recoveries="+backlogRecoveries+" hp_queue_drops="+queueDrops.get()+" hp_recoveries="+recoveries+" hp_picture_age_ms="+(time-lastPicture)+" hp_video_age_ms="+(time-lastVideoPacket)+" hp_control_age_ms="+(time-lastVideoControl));}
+            events.event("metrics","hp_posts="+posts+" hp_pictures="+pictures+" hp_packets="+packets+" hp_auth_rejects="+authFailures+" hp_queue="+queue.size()+" hp_decode_errors="+decodeErrors+audioMetrics+" hp_udp_audio_rcvbuf="+receiveBufferBytes[0]+" hp_udp_video_rcvbuf="+receiveBufferBytes[1]+" hp_video_capacity_mb="+buffers.videoMb()+" hp_video_queue_capacity="+(queue.size()+queue.remainingCapacity())+" hp_video_delay_target_ms="+buffers.videoDelayMs()+" hp_video_oldest_ms="+oldestVideoMs()+" hp_video_catchup="+(catchUp?1:0)+" hp_video_backlog_recoveries="+backlogRecoveries+" hp_queue_drops="+queueDrops.get()+" hp_recoveries="+recoveries+" hp_picture_age_ms="+(time-lastPicture)+" hp_video_age_ms="+(time-lastVideoPacket)+" hp_control_age_ms="+(time-lastVideoControl));}
     }
     private void send(int channel,byte[] plain)throws Exception{byte[] bytes=outgoing[channel].protectRtcp(plain);sockets[channel].send(new DatagramPacket(bytes,bytes.length,peer,ports[channel]));}
     private void clearControl(){byte[] bytes;while((bytes=control.poll())!=null)Arrays.fill(bytes,(byte)0);}
