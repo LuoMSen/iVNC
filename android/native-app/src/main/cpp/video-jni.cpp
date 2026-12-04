@@ -3,6 +3,8 @@
 #include <android/native_window_jni.h>
 #include <jni.h>
 #include <new>
+#include <cstdint>
+#include <cerrno>
 #include <mutex>
 #include <memory>
 #include <unordered_map>
