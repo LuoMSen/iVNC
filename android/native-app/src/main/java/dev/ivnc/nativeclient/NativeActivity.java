@@ -258,6 +258,11 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
             case "refresh":connection.input(NativeRfb::refresh);break;
             case "clipboard-get":clipboard.request();break;
             case "clipboard-send":clipboard.phone(true);break;
+            case "codec-capabilities":{
+                TextView report=new TextView(this);report.setTextIsSelectable(true);report.setPadding(dp(20),dp(16),dp(20),dp(16));report.setText(HevcCapabilities.report(width,height,zh()));
+                android.widget.ScrollView scroll=new android.widget.ScrollView(this);scroll.addView(report);
+                new AlertDialog.Builder(this).setTitle(tr("HEVC decoder capabilities","HEVC 解码器能力")).setView(scroll).setPositiveButton(tr("Close","关闭"),null).show();break;
+            }
             case "performance":if(performancePanel==null)performancePanel=new PerformancePanel(this);performancePanel.show();break;
             case "log":showDebugLog();break;
             case "pipeline":pipeline.setChecked(!pipeline.isChecked());break;
