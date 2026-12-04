@@ -128,6 +128,7 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
     private DebugLog debugLog;
     private AlertDialog debugDialog,connectionPanel;
     private PerformancePanel performancePanel;
+    private ThermalMonitor thermalMonitor;
     private MacLinkHud performanceHud;
     private final android.os.Handler hudHandler=new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable hudTick=new Runnable(){public void run(){sampleTextureRate();refreshHud();hudHandler.postDelayed(this,1000);}};
@@ -196,7 +197,7 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
         debugLog=new DebugLog("iVNC Native "+version+" · "+android.os.Build.MANUFACTURER+" "+android.os.Build.MODEL+
             " · Android "+android.os.Build.VERSION.RELEASE+" (API "+android.os.Build.VERSION.SDK_INT+")");
         debugLog.attach(this);
-        performancePanel=new PerformancePanel(this);hudEnabled=getSharedPreferences("maclink-video",0).getBoolean("live-hud",true);
+        performancePanel=new PerformancePanel(this);thermalMonitor=new ThermalMonitor(this,()->performancePanel.thermalChanged());hudEnabled=getSharedPreferences("maclink-video",0).getBoolean("live-hud",true);
         FrameLayout root=new FrameLayout(this);
         root.setBackgroundColor(0xff080d14);
         texture=new TextureView(this);texture.setSurfaceTextureListener(this);renderer=new ViewportRenderer(texture);
@@ -560,8 +561,9 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
         textureUpdates++;
     }
     @Override public void onWindowFocusChanged(boolean focused){super.onWindowFocusChanged(focused);if(focused)ViewerControls.immersive(this);else {releaseMouse();if(trackpad!=null)trackpad.cancel();touchActive=false;if(keyboardDock!=null)keyboardDock.stopRepeating();}if(clipboard!=null)clipboard.focus(focused&&resumed);}
+    @Override protected void onStart(){super.onStart();thermalMonitor.start();}
     @Override protected void onResume(){super.onResume();hudHandler.removeCallbacks(hudTick);hudHandler.post(hudTick);resumed=true;clipboard.focus(hasWindowFocus());connection.foreground(true);updateScreenAwake();}
     @Override protected void onPause(){hudHandler.removeCallbacks(hudTick);resumed=false;resetTextureRate();updateDisplayMode();clipboard.focus(false);releaseMouse();if(trackpad!=null)trackpad.cancel();touchActive=false;if(keyboardDock!=null)keyboardDock.stopRepeating();super.onPause();}
-    @Override protected void onStop(){debugLog.add("status","Activity stopped; suspending connection");offline();connection.foreground(false);getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);super.onStop();}
+    @Override protected void onStop(){debugLog.add("status","Activity stopped; suspending connection");offline();connection.foreground(false);thermalMonitor.stop();getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);super.onStop();}
     @Override protected void onDestroy(){hudHandler.removeCallbacks(hudTick);if(performancePanel!=null)performancePanel.close();connection.close();saved.close();super.onDestroy();}
 }

@@ -22,6 +22,10 @@ Unique TextureView buffer timestamps provide a presentation estimate. Android
 FrameMetrics describes the app window and Choreographer describes display ticks,
 so physical video presentation FPS stays unknown.
 
+The performance panel records Android thermal pressure changes and recent media
+samples, including submission FPS, decode time, and video queue age. Battery
+temperature is shown separately. CPU and GPU temperatures are unavailable.
+
 ## Motivation
 
 I wanted to control my Mac from my Android phone with reliable clipboard sharing,

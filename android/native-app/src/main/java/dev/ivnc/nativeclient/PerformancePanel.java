@@ -15,6 +15,9 @@ final class PerformancePanel {
     private final Map<String,String> values=new HashMap<>();
     private MacLinkPerformance dialog;
     private long sampledAt;
+    private final PerformanceHistory history=new PerformanceHistory();
+    private long batterySampledAt;
+    private int batteryTenths=Integer.MIN_VALUE;
     private float displayHz,textureFps=Float.NaN;
     private boolean textureFpsAvailable;
     PerformancePanel(Activity activity){this.activity=activity;}
@@ -24,6 +27,7 @@ final class PerformancePanel {
         if(metrics.startsWith("hp_post_fps=")||metrics.startsWith("hp_requested_hz="))values.clear();
         for(String item:metrics.split(" ")){int eq=item.indexOf('=');if(eq>0)values.put(item.substring(0,eq),item.substring(eq+1));}
         sampledAt=android.os.SystemClock.elapsedRealtime();
+        if(metrics.startsWith("hp_posts="))recordPressure(false);
     }
     void localDisplay(float hz,float fps){
         displayHz=hz;
@@ -60,7 +64,7 @@ final class PerformancePanel {
             "\n"+tr("Queue wait","队列等待")+"  "+metric("hp_queue_wait_ms","ms")+
             "\n"+tr("End-to-end","端到端延迟")+"  —\n"+tr("Audio packets / skipped","音频包 / 跳过")+"  "+metric("hp_audio_packets","")+" / "+metric("hp_audio_skipped","");
     }
-    void reset(){values.clear();sampledAt=0;localDisplay(0,Float.NaN);refresh();}
+    void reset(){values.clear();sampledAt=0;history.reset();localDisplay(0,Float.NaN);refresh();}
     boolean showing(){return dialog!=null&&dialog.showing();}
     void close(){if(dialog!=null)dialog.close();}
     void show(){
@@ -106,10 +110,8 @@ final class PerformancePanel {
             stage("window_post","ANativeWindow_unlockAndPost call","ANativeWindow_unlockAndPost 调用");
     }
     private String geometry(String key){String w=metric(key+"_w",""),h=metric(key+"_h","");return w.equals("0")||h.equals("0")||w.equals("—")||h.equals("—")?"—":w+" × "+h;}
-    private String thermal(){
-        android.os.PowerManager power=activity.getSystemService(android.os.PowerManager.class);
-        if(power==null)return "—";
-        return switch(power.getCurrentThermalStatus()){
+    private String thermal(int status){
+        return switch(status){
             case 0 -> tr("None","正常");
             case 1 -> tr("Light","轻度");
             case 2 -> tr("Moderate","中度");
@@ -120,12 +122,35 @@ final class PerformancePanel {
             default -> "—";
         };
     }
-    private String battery(){
-        android.content.Intent i=activity.registerReceiver(null,new android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED));
-        if(i==null)return "—";
-        int t=i.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE,Integer.MIN_VALUE);
-        return t==Integer.MIN_VALUE?"—":String.format(Locale.ROOT,"%.1f °C",t/10.0);
+    private int batteryTemperature(){
+        long now=android.os.SystemClock.elapsedRealtime();
+        if(batterySampledAt==0||now-batterySampledAt>=2000){
+            android.content.Intent battery=activity.registerReceiver(null,
+                new android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED));
+            batteryTenths=battery==null?Integer.MIN_VALUE:
+                battery.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE,Integer.MIN_VALUE);
+            batterySampledAt=now;
+        }
+        return batteryTenths;
     }
+    private String battery(){
+        int value=batteryTemperature();
+        return value==Integer.MIN_VALUE?"—":String.format(Locale.ROOT,"%.1f °C",value/10.0);
+    }
+    void thermalChanged(){
+        if(sampledAt!=0)recordPressure(true);
+        refresh();
+    }
+    private void recordPressure(boolean thermalChange){
+        history.add(ThermalMonitor.current(),batteryTemperature(),values,thermalChange);
+    }
+    private String thermalCorrelation(){
+        PerformanceHistory.Point sample=history.latest();
+        if(sample==null)return "—";
+        return tr("FPS / decode / oldest video queue","提交帧率 / 解码耗时 / 最旧视频队列")+"\n"+
+            sampleValue(sample.postFps(),"FPS")+" / "+sampleValue(sample.decodeMs(),"ms")+" / "+sampleValue(sample.oldestVideoMs(),"ms");
+    }
+    private static String sampleValue(String value,String unit){return value==null||value.equals("na")?"—":value+" "+unit;}
     void refresh(){
         if(!showing())return;
         if(sampledAt==0){dialog.update(tr("Waiting for HPSS measurements. Standard VNC does not provide these metrics.","等待 HPSS 性能采样。普通 VNC 不提供这些指标。"));return;}
@@ -173,8 +198,12 @@ final class PerformancePanel {
             tr("Actual UDP receive buffers audio / video","UDP 实际接收缓冲 音频 / 视频")+"\n"+metric("hp_udp_audio_rcvbuf","B")+" / "+metric("hp_udp_video_rcvbuf","B")+"\n\n"+
             tr("Video ingress drops","视频接收队列丢包")+"\n"+metric("hp_queue_drops","")+"\n\n"+
             tr("Audio decoder starts","音频解码器启动次数")+"\n"+metric("hp_audio_attempts","")+"\n\n"+
-            tr("System thermal status","系统热状态")+"\n"+thermal()+"\n\n"+
-            tr("Battery temperature (not CPU)","电池温度（非 CPU）")+"\n"+battery()+"\n\n"+
+            tr("System thermal status / recent peak","系统热状态 / 近期最高等级")+"\n"+
+            thermal(ThermalMonitor.current())+" / "+thermal(history.recentPeakThermal())+
+            (ThermalMonitor.current()>=android.os.PowerManager.THERMAL_STATUS_MODERATE?
+                "\n"+tr("Elevated thermal pressure may limit performance.","系统热压力升高，性能可能受限。"):"")+"\n\n"+
+            tr("Thermal and media sample","热状态与媒体采样")+"\n"+thermalCorrelation()+"\n\n"+
+            tr("Battery temperature","电池温度")+"\n"+battery()+"\n\n"+
             tr("Surface submissions are not physical display FPS. Decode calls include stripe conversion.","画面提交频率不等于屏幕实际帧率；解码调用包含条带转换。"));
     }
 }
