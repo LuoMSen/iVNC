@@ -92,6 +92,9 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
     private android.widget.CheckBox compatibility,highPerformance;
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
+        android.content.SharedPreferences displayPrefs=getSharedPreferences("maclink-display",0);
+        try{HpOffer.displayRequest=new HpOffer.DisplayRequest(displayPrefs.getInt("width",1920),displayPrefs.getInt("height",1080),displayPrefs.getInt("hz",60));}
+        catch(IllegalArgumentException invalid){HpOffer.displayRequest=new HpOffer.DisplayRequest(1920,1080,60);}
         HighPerformance.experimentalHardware=getSharedPreferences("maclink-video",0).getBoolean("experimental-hardware",false);
         synthetic=(getApplicationInfo().flags&android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0&&getIntent().getBooleanExtra("ivnc.synthetic",false);
         saved=new SavedConnection(this,synthetic);
@@ -259,6 +262,22 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
             case "refresh":connection.input(NativeRfb::refresh);break;
             case "clipboard-get":clipboard.request();break;
             case "clipboard-send":clipboard.phone(true);break;
+            case "display-settings":{
+                HpOffer.DisplayRequest current=HpOffer.displayRequest;
+                LinearLayout fields=new LinearLayout(this);fields.setOrientation(LinearLayout.VERTICAL);fields.setPadding(dp(20),dp(12),dp(20),dp(12));
+                EditText w=new EditText(this),h=new EditText(this);w.setInputType(2);h.setInputType(2);w.setHint(tr("Width","宽度"));h.setHint(tr("Height","高度"));w.setText(""+current.width());h.setText(""+current.height());
+                fields.addView(w);fields.addView(h);
+                android.widget.Spinner rate=new android.widget.Spinner(this);rate.setAdapter(new android.widget.ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"60 Hz","30 Hz"}));rate.setSelection(current.hz()==30?1:0);fields.addView(rate);
+                Button reset=new Button(this);reset.setText(tr("Default 1920 × 1080","恢复默认 1920 × 1080"));fields.addView(reset);reset.setOnClickListener(v->{w.setText("1920");h.setText("1080");rate.setSelection(0);});
+                Button ratio=new Button(this);ratio.setText(tr("3:2 preset 1920 × 1280","3:2 预设 1920 × 1280"));fields.addView(ratio);ratio.setOnClickListener(v->{w.setText("1920");h.setText("1280");});
+                AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Experimental virtual display","实验性虚拟显示器")).setView(fields).setNegativeButton(tr("Cancel","取消"),null).setPositiveButton(tr("Save","保存"),null).create();
+                dialog.setOnShowListener(v->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button->{
+                    try{HpOffer.DisplayRequest request=new HpOffer.DisplayRequest(Integer.parseInt(w.getText().toString()),Integer.parseInt(h.getText().toString()),rate.getSelectedItemPosition()==0?60:30);
+                        HpOffer.displayRequest=request;getSharedPreferences("maclink-display",0).edit().putInt("width",request.width()).putInt("height",request.height()).putInt("hz",request.hz()).apply();
+                        dialog.dismiss();android.widget.Toast.makeText(this,tr("Requested on next HPSS connection; Mac may negotiate another size","下次 HPSS 连接请求生效，Mac 可能协商其他尺寸"),android.widget.Toast.LENGTH_LONG).show();
+                    }catch(IllegalArgumentException invalid){w.setError(tr("Invalid dimensions","分辨率超出允许范围"));}
+                }));dialog.show();break;
+            }
             case "decoder-settings":{
                 new AlertDialog.Builder(this).setTitle(tr("HPSS decoder","HPSS 解码器"))
                     .setSingleChoiceItems(new String[]{"FFmpeg",tr("MediaCodec (experimental)","MediaCodec（实验性）")},HighPerformance.experimentalHardware?1:0,(dialog,index)->{
