@@ -18,7 +18,7 @@ final class PerformancePanel {
     PerformancePanel(Activity activity){this.activity=activity;}
     private String tr(String en,String zh){return activity.getResources().getConfiguration().getLocales().get(0).getLanguage().equals("zh")?zh:en;}
     void update(String metrics){
-        if(!metrics.startsWith("hp_post_fps=")&&!metrics.startsWith("hp_posts=")&&!metrics.startsWith("hp_decode_p95_ms=")&&!metrics.startsWith("hp_post_gap_ms=")&&!metrics.startsWith("hp_decode_frame_estimate=")&&!metrics.startsWith("hp_queue_wait_max_ms="))return;
+        if(!metrics.startsWith("hp_post_fps=")&&!metrics.startsWith("hp_posts=")&&!metrics.startsWith("hp_decode_p95_ms=")&&!metrics.startsWith("hp_post_gap_ms=")&&!metrics.startsWith("hp_decode_frame_estimate=")&&!metrics.startsWith("hp_queue_wait_max_ms=")&&!metrics.startsWith("hp_video_crypto_ms="))return;
         if(metrics.startsWith("hp_post_fps="))values.clear();
         for(String item:metrics.split(" ")){int eq=item.indexOf('=');if(eq>0)values.put(item.substring(0,eq),item.substring(eq+1));}
         sampledAt=android.os.SystemClock.elapsedRealtime();refresh();
@@ -80,6 +80,7 @@ final class PerformancePanel {
             tr("Received frame estimate","接收帧率估算")+"\n"+metric("hp_rx_fps","FPS")+"\n\n"+
             tr("Decode input frame estimate (not output FPS)","产生解码输出的输入帧编号估算（非实际输出帧率）")+"\n"+metric("hp_decode_frame_estimate","FPS")+"\n\n"+
             tr("Received / decoded stripes","接收 / 解码条带")+"\n"+metric("hp_stripes_s","/s")+" / "+metric("hp_decoded_stripes_s","/s")+"\n\n"+
+            tr("RTP crypto / assembly per packet","每包 RTP 解密 / 组装")+"\n"+metric("hp_video_crypto_ms","ms")+" / "+metric("hp_video_assembly_ms","ms")+"\n\n"+
             tr("Mean decode call","平均解码调用")+"\n"+metric("hp_decode_ms","ms")+"\n\n"+
             tr("Mean successful presentation call","平均成功提交调用")+"\n"+metric("hp_present_ms","ms")+"\n\n"+
             tr("Decode P95 / P99 / max (stripe call)","解码 P95 / P99 / 最大值（条带调用）")+"\n"+metric("hp_decode_p95_ms","ms")+" / "+metric("hp_decode_p99_ms","ms")+" / "+metric("hp_decode_max_ms","ms")+"\n\n"+
@@ -92,6 +93,8 @@ final class PerformancePanel {
             tr("Audio reorder wait","音频乱序等待")+"\n"+metric("hp_audio_jitter_wait_ms"," ms")+"\n\n"+
             tr("Audio late / skipped / overflow","音频过期 / 跳过 / 溢出")+"\n"+metric("hp_audio_late","")+" / "+metric("hp_audio_skipped","")+" / "+metric("hp_audio_overflow","")+"\n\n"+
             tr("Decoded / written PCM bytes","解码 / 写入 PCM 字节")+"\n"+metric("hp_audio_pcm_bytes","")+" / "+metric("hp_audio_written_bytes","")+"\n\n"+
+            tr("Audio sink stalls / restarts","音频播放停滞 / 重建")+"\n"+metric("hp_audio_sink_stalls","")+" / "+metric("hp_audio_sink_restarts","")+"\n\n"+
+            tr("Audio video protection (1=active)","音频优先降载（1=启用）")+"\n"+metric("hp_audio_video_protection","")+"\n\n"+
             tr("PCM starvation polls","PCM 供给不足检测次数")+"\n"+metric("hp_audio_starvation_polls","")+"\n\n"+
             tr("PCM drops / underruns","PCM 丢弃 / 欠载")+"\n"+metric("hp_audio_pcm_drops","")+" / "+metric("hp_audio_underruns","")+"\n\n"+
             tr("Audio ingress mean / peak","音频接收排队平均 / 峰值")+"\n"+metric("hp_audio_net_wait_ms","ms")+" / "+metric("hp_audio_net_max_ms","ms")+"\n\n"+
