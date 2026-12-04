@@ -15,12 +15,14 @@ import java.util.HashMap;
 final class HardwareStripeDecoder implements AutoCloseable {
     interface Output {void stripeReady(int stripe,long timestampUs);}
     private final MediaCodec codec;
+    private final int codedWidth,codedHeight;
     private final HashMap<Long,Integer> pending=new HashMap<>();
     private final MediaCodec.BufferInfo info=new MediaCodec.BufferInfo();
     private long sequence;
     private boolean closed;
     HardwareStripeDecoder(int width,int height,byte[] csd,Surface stripeSurface)throws Exception{
         if(width<1||height<1||width>4096||height>4096||csd==null||csd.length==0||stripeSurface==null||!stripeSurface.isValid())throw new IllegalArgumentException("Invalid stripe format");
+        codedWidth=width;codedHeight=height;
         MediaFormat format=MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_HEVC,width,height);
         format.setByteBuffer("csd-0",ByteBuffer.wrap(csd));
         format.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE,4194304);
@@ -52,11 +54,17 @@ final class HardwareStripeDecoder implements AutoCloseable {
     boolean drainOne(Output output){
         if(closed)return false;
         int index=codec.dequeueOutputBuffer(info,0);
-        if(index==MediaCodec.INFO_OUTPUT_FORMAT_CHANGED)return false;
+        if(index==MediaCodec.INFO_OUTPUT_FORMAT_CHANGED){
+            MediaFormat actual=codec.getOutputFormat();
+            int w=actual.getInteger(MediaFormat.KEY_WIDTH),h=actual.getInteger(MediaFormat.KEY_HEIGHT);
+            if(w<1||h<1||w>codedWidth||h>codedHeight)throw new IllegalStateException("Unexpected HEVC output dimensions");
+            return false;
+        }
         if(index<0)return false;
+        if((info.flags&MediaCodec.BUFFER_FLAG_CODEC_CONFIG)!=0){codec.releaseOutputBuffer(index,false);return false;}
         Integer stripe=pending.remove(info.presentationTimeUs);
         if(stripe==null){codec.releaseOutputBuffer(index,false);throw new IllegalStateException("Unknown HEVC output timestamp");}
-        codec.releaseOutputBuffer(index,true);output.stripeReady(stripe,info.presentationTimeUs);return true;
+        codec.releaseOutputBuffer(index,info.presentationTimeUs*1000L);output.stripeReady(stripe,info.presentationTimeUs);return true;
     }
     @Override public void close(){if(closed)return;closed=true;pending.clear();try{codec.stop();}finally{codec.release();}}
 }
