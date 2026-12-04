@@ -86,13 +86,14 @@ int VideoDecoder::decodePacket(AVPacket* packet,int64_t timestamp,int stripe,boo
         result = ((result & 0xffff) + 1) | (result & 0x10000) | painted;
     }
     if (error != AVERROR(EAGAIN) && error != AVERROR_EOF) return error;
-    if (render) result |= present();
+    if (render) { int posted=present(); if(posted<0)return posted; result|=posted; }
     return result;
 }
 
 int VideoDecoder::paint(int stripe) {
+    if (frame_->width != width_ || frame_->height < 1 || frame_->height > height_ + 64 || stripe<0 || stripe>=stripes_) return -5;
     const int y = stripe * frame_->height;
-    if (frame_->width != width_ || frame_->height < 1 || frame_->height > height_ + 64 || y >= height_) return -5;
+    if(y>=height_)return -5;
     // Convert into a full-height scratch stripe so the last padded stripe cannot overflow.
     scaler_ = sws_getCachedContext(scaler_, width_, frame_->height, AVPixelFormat(frame_->format),
         width_, frame_->height, AV_PIX_FMT_RGBA, SWS_BILINEAR, nullptr, nullptr, nullptr);
