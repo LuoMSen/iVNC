@@ -2,6 +2,8 @@ package dev.ivnc.nativeclient
 
 import androidx.activity.ComponentActivity
 import androidx.activity.ComponentDialog
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -35,6 +37,11 @@ object MacLinkMediaSettings {
         }
         host.setContentView(view)
         host.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        val observer=object:DefaultLifecycleObserver{
+            override fun onDestroy(owner:LifecycleOwner){host.dismiss()}
+        }
+        activity.lifecycle.addObserver(observer)
+        host.setOnDismissListener{activity.lifecycle.removeObserver(observer)}
         host.show()
         val d=activity.resources.displayMetrics
         host.window?.setLayout(minOf((480*d.density).toInt(),(d.widthPixels-32*d.density).toInt().coerceAtLeast(1)),-2)
@@ -48,9 +55,9 @@ object MacLinkMediaSettings {
         Text(tr("Media buffers","媒体缓存"),fontSize=22.sp)
         val presets=listOf(Triple(8,50,200),Triple(16,100,500),Triple(32,250,1000))
         val labels=listOf(tr("Low latency","低延迟"),tr("Balanced","均衡"),tr("Stable","稳定"))
-        Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
             presets.forEachIndexed{i,p->
-                FilterChip(selected=video==p.first&&delay==p.second&&audio==p.third,onClick={video=p.first;delay=p.second;audio=p.third},label={Text(labels[i])})
+                FilterChip(modifier=Modifier.weight(1f),selected=video==p.first&&delay==p.second&&audio==p.third,onClick={video=p.first;delay=p.second;audio=p.third},label={Text(labels[i])})
             }
         }
         Text(tr("Video capacity","视频缓存容量")+" · "+video+" MiB")
@@ -73,15 +80,16 @@ object MacLinkMediaSettings {
         val prefs=remember{activity.getSharedPreferences("maclink-audio",0)}
         var volume by remember{mutableIntStateOf(prefs.getInt("volume",100).coerceIn(0,100))}
         var mute by remember{mutableStateOf(prefs.getBoolean("mute",false))}
-        fun apply(){HpAudioOutput.settings(volume,mute);prefs.edit().putInt("volume",volume).putBoolean("mute",mute).apply()}
+        fun applyLive(){HpAudioOutput.settings(volume,mute)}
+        fun persist(){prefs.edit().putInt("volume",volume).putBoolean("mute",mute).apply()}
         Text(tr("Remote audio","远程声音"),fontSize=22.sp)
         Row(verticalAlignment=Alignment.CenterVertically){
             Text(tr("Mute remote audio","远程声音静音"),Modifier.weight(1f))
-            Switch(mute,{mute=it;apply()})
+            Switch(mute,{mute=it;applyLive();persist()})
         }
         Text(tr("Volume","音量")+" · "+volume+"%")
-        Slider(volume.toFloat(),{volume=it.roundToInt();apply()},valueRange=0f..100f)
+        Slider(volume.toFloat(),{volume=it.roundToInt();applyLive()},onValueChangeFinished={persist()},valueRange=0f..100f)
         Text(tr("Changes apply immediately.","设置立即生效。"),color=Color(0xff9ca8ba))
-        Button(onClick={host.dismiss()},modifier=Modifier.fillMaxWidth()){Text(tr("Close","关闭"))}
+        Button(onClick={persist();host.dismiss()},modifier=Modifier.fillMaxWidth()){Text(tr("Close","关闭"))}
     }
 }
