@@ -47,6 +47,7 @@ final class HighPerformance implements AutoCloseable {
     private long audioSsrc,audioLocalSsrc,audioHighest=-1,audioLsr,audioSenderAt,audioReportAt;
     private int audioPort;
     private volatile String audioMetrics="";
+    private final HpAudioOutput.Counters audioCounters=new HpAudioOutput.Counters();
     private void pumpAudio(){
         try{android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO);}catch(SecurityException ignored){}
         while(running&&!failed.get()){
@@ -59,7 +60,7 @@ final class HighPerformance implements AutoCloseable {
                     if(time-audioReportAt>=1000){
                         audioReportAt=time;
                         if(audioHighest>=0){byte[] report=audioOutgoing.protectRtcp(HpFeedback.report(audioLocalSsrc,audioSsrc,audioHighest,audioLsr,audioSenderAt==0?0:(time-audioSenderAt)*65536/1000));sockets[0].send(new DatagramPacket(report,report.length,peer,audioPort));}
-                        audioMetrics=" hp_audio_video_protection="+(audioProtectionActive?1:0)+" hp_audio_packets="+audioPackets+" hp_audio_bytes="+audioBytes+" hp_audio_pt="+audioPayload+" hp_audio_ts_step="+audioTimestampStep+(audioDecoder==null?"":audioDecoder.metrics())+" hp_audio_attempts="+audioAttempts+" hp_audio_net_drops="+audioQueueDrops.get()+" hp_audio_net_wait_ms="+String.format(java.util.Locale.ROOT,"%.2f",audioWaitNs/1000000.0/Math.max(1,audioWaitSamples))+" hp_audio_net_max_ms="+String.format(java.util.Locale.ROOT,"%.2f",audioWaitMaxNs/1000000.0);
+                        audioMetrics=" hp_audio_video_protection="+(audioProtectionActive?1:0)+" hp_audio_packets="+audioPackets+" hp_audio_bytes="+audioBytes+" hp_audio_pt="+audioPayload+" hp_audio_ts_step="+audioTimestampStep+(audioDecoder==null?"":audioDecoder.metrics())+audioCounters.metrics()+" hp_audio_attempts="+audioAttempts+" hp_audio_net_drops="+audioQueueDrops.get()+" hp_audio_net_wait_ms="+String.format(java.util.Locale.ROOT,"%.2f",audioWaitNs/1000000.0/Math.max(1,audioWaitSamples))+" hp_audio_net_max_ms="+String.format(java.util.Locale.ROOT,"%.2f",audioWaitMaxNs/1000000.0);
                         audioWaitNs=audioWaitSamples=audioWaitMaxNs=0;
                     }
                 }
@@ -72,7 +73,7 @@ final class HighPerformance implements AutoCloseable {
         HpSrtp.Rtp rtp=audioIncoming.rtp(bytes);if(rtp==null||rtp.ssrc()!=audioSsrc)return;
         audioHighest=Math.max(audioHighest,HpSrtp.extend(audioHighest,rtp.seq()));audioPackets++;audioBytes+=rtp.payload().length;
         if(audioLastTimestamp>=0)audioTimestampStep=(rtp.timestamp()-audioLastTimestamp)&0xffffffffL;audioLastTimestamp=rtp.timestamp();
-        if(rtp.payloadType()==101){if((audioDecoder==null||!audioDecoder.alive())&&audioAttempts<3&&(audioAttempts==0||now()-audioAttemptAt>=5000)){if(audioDecoder!=null)audioDecoder.close();audioAttempts++;audioAttemptAt=now();audioDecoder=new HpAudioDecoder(message->events.event("status",message));}if(audioDecoder!=null)audioDecoder.offer(rtp.seq(),rtp.timestamp(),rtp.payload());}
+        if(rtp.payloadType()==101){if((audioDecoder==null||!audioDecoder.alive())&&audioAttempts<3&&(audioAttempts==0||now()-audioAttemptAt>=5000)){if(audioDecoder!=null)audioDecoder.close();audioAttempts++;audioAttemptAt=now();long decoderEpoch=audioEpoch;audioDecoder=new HpAudioDecoder(message->{if(running&&!failed.get()&&audioEpoch==decoderEpoch)events.event("status",message);},buffers,audioCounters);}if(audioDecoder!=null)audioDecoder.offer(rtp.seq(),rtp.timestamp(),rtp.payload());}
         if(audioPayload!=rtp.payloadType()){audioPayload=rtp.payloadType();events.event("status","HP audio RTP: payload_type="+audioPayload);}
     }
 
@@ -217,8 +218,10 @@ final class HighPerformance implements AutoCloseable {
     byte[] poll(){if(failed.get())throw new IllegalStateException("HP media failed");return control.poll();}
     private void receive(int channel){try{android.os.Process.setThreadPriority(channel==0?android.os.Process.THREAD_PRIORITY_AUDIO:android.os.Process.THREAD_PRIORITY_DISPLAY);}catch(SecurityException ignored){}byte[] buffer=new byte[2049];DatagramPacket packet=new DatagramPacket(buffer,buffer.length);try{while(running&&!failed.get()){packet.setLength(buffer.length);sockets[channel].receive(packet);
         if(!running||failed.get())break;
+        // The media workers verify the epoch and authenticate against that offer's keys.
+        long epoch=audioEpoch;
         if(!peer.equals(packet.getAddress())||packet.getLength()>2048)continue;
-        Datagram d=new Datagram(channel,copyPacket(buffer,packet.getLength()),System.nanoTime(),audioEpoch);
+        Datagram d=new Datagram(channel,copyPacket(buffer,packet.getLength()),System.nanoTime(),epoch);
         if(channel==0){if(!audioQueue.offer(d)){Datagram dropped=audioQueue.poll();if(dropped!=null){audioQueueDrops.incrementAndGet();recycle(dropped);}if(!audioQueue.offer(d)){audioQueueDrops.incrementAndGet();recycle(d);}}}else if(!queue.offer(d)){queueDrops.incrementAndGet();recycle(d);continue;}if(channel==1)signal();
     }}catch(Exception error){if(running)fail("High Performance UDP receive failed");}}
     private void pump(){
@@ -367,6 +370,27 @@ final class HighPerformance implements AutoCloseable {
     private void send(int channel,byte[] plain)throws Exception{byte[] bytes=outgoing[channel].protectRtcp(plain);sockets[channel].send(new DatagramPacket(bytes,bytes.length,peer,ports[channel]));}
     private void clearControl(){byte[] bytes;while((bytes=control.poll())!=null)Arrays.fill(bytes,(byte)0);}
     private void resetCrypto(){synchronized(audioLock){audioEpoch++;audioAttempts=0;audioAttemptAt=0;if(audioDecoder!=null){audioDecoder.close();audioDecoder=null;}if(audioIncoming!=null)audioIncoming.close();if(audioOutgoing!=null)audioOutgoing.close();audioIncoming=audioOutgoing=null;audioQueue.clear();audioMetrics="";audioWaitNs=audioWaitSamples=audioWaitMaxNs=0;}if(incoming!=null)for(HpSrtp context:incoming)if(context!=null)context.close();if(outgoing!=null)for(HpSrtp context:outgoing)if(context!=null)context.close();incoming=outgoing=null;}
-    private void fail(String message){if(running&&failed.compareAndSet(false,true)){for(DatagramSocket socket:sockets)if(socket!=null)socket.close();audioWorker.interrupt();decodeWorker.interrupt();renderWorker.interrupt();signal();events.event("error",message);}}
-    @Override public void close(){if(!closed.compareAndSet(false,true))return;running=false;active.compareAndSet(this,null);for(DatagramSocket socket:sockets)socket.close();audioWorker.interrupt();decodeWorker.interrupt();renderWorker.interrupt();worker.interrupt();try{for(Thread receiver:receivers)if(receiver!=null&&Thread.currentThread()!=receiver)receiver.join(1000);if(Thread.currentThread()!=audioWorker)audioWorker.join(1000);if(Thread.currentThread()!=decodeWorker)decodeWorker.join(5000);if(Thread.currentThread()!=renderWorker)renderWorker.join(5000);if(Thread.currentThread()!=worker)worker.join(5000);}catch(InterruptedException ignored){Thread.currentThread().interrupt();}clearControl();}
+    private void stopWorkers(){
+        for(DatagramSocket socket:sockets)if(socket!=null)socket.close();
+        audioWorker.interrupt();decodeWorker.interrupt();renderWorker.interrupt();signal();
+    }
+    private void fail(String message){
+        if(running&&failed.compareAndSet(false,true)){stopWorkers();events.event("error",message);}
+    }
+    @Override public void close(){
+        if(!closed.compareAndSet(false,true))return;
+        running=false;active.compareAndSet(this,null);stopWorkers();worker.interrupt();
+        long deadline=now()+4500;
+        try{
+            for(Thread receiver:receivers)joinUntil(receiver,deadline);
+            joinUntil(audioWorker,deadline);joinUntil(decodeWorker,deadline);
+            joinUntil(renderWorker,deadline);joinUntil(worker,deadline);
+        }catch(InterruptedException interrupted){Thread.currentThread().interrupt();}
+        clearControl();
+    }
+    private static void joinUntil(Thread thread,long deadline)throws InterruptedException{
+        if(thread==null||thread==Thread.currentThread())return;
+        long remaining=deadline-now();
+        if(remaining>0)thread.join(remaining);
+    }
 }

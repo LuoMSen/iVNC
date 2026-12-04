@@ -8,7 +8,16 @@ import java.util.concurrent.TimeUnit;
 
 /** PCM sink only. Callers must decode and validate negotiated audio before enqueueing. */
 final class HpAudioOutput implements AutoCloseable {
-    private final MediaBufferSettings.Config buffers=MediaBufferSettings.current;
+    private static final java.util.concurrent.locks.ReentrantLock TRACK_OWNER=new java.util.concurrent.locks.ReentrantLock();
+    static final class Counters {
+        final java.util.concurrent.atomic.AtomicLong underruns=new java.util.concurrent.atomic.AtomicLong();
+        final java.util.concurrent.atomic.AtomicLong stalls=new java.util.concurrent.atomic.AtomicLong();
+        final java.util.concurrent.atomic.AtomicLong restarts=new java.util.concurrent.atomic.AtomicLong();
+        String metrics(){return " hp_audio_underruns="+underruns.get()+" hp_audio_sink_stalls="+stalls.get()+
+            " hp_audio_sink_restarts="+restarts.get();}
+    }
+    private final MediaBufferSettings.Config buffers;
+    private final Counters counters;
     private final ArrayBlockingQueue<byte[]> queue=new ArrayBlockingQueue<>(8);
     private final Object queueLock=new Object();
     private final Thread worker;
@@ -18,28 +27,32 @@ final class HpAudioOutput implements AutoCloseable {
     static void settings(int percent,boolean mute){volume=Math.max(0,Math.min(100,percent))/100f;muted=mute;}
     private final int rate,channels;
     private final java.util.concurrent.atomic.AtomicLong drops=new java.util.concurrent.atomic.AtomicLong();
-    HpAudioOutput(int rate,int channels){
+    HpAudioOutput(int rate,int channels,MediaBufferSettings.Config buffers,Counters counters){
         if(rate<8000||rate>96000||(channels!=1&&channels!=2))throw new IllegalArgumentException("PCM format");
-        this.rate=rate;this.channels=channels;
+        this.rate=rate;this.channels=channels;this.buffers=buffers;this.counters=counters;
         worker=new Thread(this::play,"maclink-audio");worker.start();
     }
     void volume(float value){volume=Math.max(0f,Math.min(1f,value));}
     long drops(){return drops.get();}
     private volatile long writtenBytes;
     private volatile int underruns;
-    private volatile long starvationPolls,stallRecoveries;
+    private volatile long starvationPolls;
     private volatile int bufferMs;
     private volatile int queuedMs,devicePendingMs;
     private volatile long playedFrames;
     boolean alive(){return running;}
-    String metrics(){return " hp_audio_written_bytes="+writtenBytes+" hp_audio_pcm_drops="+drops.get()+" hp_audio_sink_stalls="+stallRecoveries+" hp_audio_starvation_polls="+starvationPolls+" hp_audio_underruns="+underruns+" hp_audio_buffer_ms="+bufferMs+" hp_audio_pcm_queue_ms="+queuedMs+" hp_audio_played_frames="+playedFrames+" hp_audio_device_pending_ms="+devicePendingMs+" hp_audio_output_alive="+(running?1:0);}
+    String metrics(){return " hp_audio_written_bytes="+writtenBytes+" hp_audio_pcm_drops="+drops.get()+" hp_audio_starvation_polls="+starvationPolls+" hp_audio_buffer_ms="+bufferMs+" hp_audio_pcm_queue_ms="+queuedMs+" hp_audio_played_frames="+playedFrames+" hp_audio_device_pending_ms="+devicePendingMs+" hp_audio_output_alive="+(running?1:0);}
     boolean offer(byte[] pcm){
         if(!running||pcm==null||pcm.length==0||pcm.length%(channels*2)!=0||pcm.length>rate*channels*2/10)return false;
         synchronized(queueLock){if(!running)return false;byte[] copy=pcm.clone();if(!queue.offer(copy)){if(queue.poll()!=null)drops.incrementAndGet();return queue.offer(copy);}return true;}
     }
     private void play(){
         AudioTrack track=null;
+        boolean ownsTrack=false;
         try{
+            TRACK_OWNER.lockInterruptibly();
+            ownsTrack=true;
+            if(!running)return;
             try{android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO);}catch(SecurityException ignored){}
             int mask=channels==1?AudioFormat.CHANNEL_OUT_MONO:AudioFormat.CHANNEL_OUT_STEREO;
             int min=AudioTrack.getMinBufferSize(rate,mask,AudioFormat.ENCODING_PCM_16BIT);
@@ -62,7 +75,8 @@ final class HpAudioOutput implements AutoCloseable {
                 track.setVolume(muted?0f:volume);underruns=track.getUnderrunCount();
                 long now=android.os.SystemClock.elapsedRealtime();
                 // A queued device buffer with a frozen playback head indicates a stalled sink.
-                if(devicePendingMs>=40&&now-lastHeadAdvance>=3000){stallRecoveries++;return;}
+                if(underruns>previousUnderruns)counters.underruns.addAndGet(underruns-previousUnderruns);
+                if(devicePendingMs>=40&&now-lastHeadAdvance>=3000){counters.stalls.incrementAndGet();return;}
                 if(underruns>previousUnderruns)growPending=true;
                 if(buffers.adaptive()&&growPending&&now-lastGrow>=1000){int grown=track.setBufferSizeInFrames(Math.min(track.getBufferCapacityInFrames(),track.getBufferSizeInFrames()+rate*20/1000));if(grown>0)bufferMs=grown*1000/rate;lastGrow=now;growPending=false;}
                 if(underruns>previousUnderruns)lastUnderrun=now;
@@ -76,7 +90,15 @@ final class HpAudioOutput implements AutoCloseable {
                 }
             }
         }catch(InterruptedException ignored){}catch(RuntimeException ignored){}
-        finally{synchronized(queueLock){running=false;queue.clear();}if(track!=null){try{track.stop();}catch(RuntimeException ignored){}track.release();}}
+        finally{
+            synchronized(queueLock){running=false;queue.clear();}
+            try{
+                if(track!=null){
+                    try{track.stop();}catch(RuntimeException ignored){}
+                    try{track.release();}catch(RuntimeException ignored){}
+                }
+            }finally{if(ownsTrack)TRACK_OWNER.unlock();}
+        }
     }
     @Override public void close(){synchronized(queueLock){running=false;queue.clear();}worker.interrupt();}
 }

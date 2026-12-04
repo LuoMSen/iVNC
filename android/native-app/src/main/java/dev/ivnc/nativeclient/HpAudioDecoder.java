@@ -13,24 +13,32 @@ import java.util.function.Consumer;
  * Independent Android implementation; device codec compatibility is experimental.
  */
 final class HpAudioDecoder implements AutoCloseable {
-    private final HpAudioJitter queue=new HpAudioJitter(MediaBufferSettings.current.adaptive());
+    private static final java.util.concurrent.locks.ReentrantLock CODEC_OWNER=new java.util.concurrent.locks.ReentrantLock();
+    private final HpAudioJitter queue;
+    private final MediaBufferSettings.Config buffers;
+    private final HpAudioOutput.Counters counters;
     private volatile boolean running=true;
     private final Thread worker;
     private final Consumer<String> status;
     private volatile HpAudioOutput sink;
-    private volatile long pcmBytes,sinkRestarts;
+    private volatile long pcmBytes;
     private volatile long submittedUnits,decodedUnits,rtpClockRate,concealedMs,rtpCadencePpm;
     private volatile boolean rtpCadenceReady;
-    HpAudioDecoder(Consumer<String> status){
-        this.status=status;worker=new Thread(this::decode,"maclink-aac");worker.start();
+    HpAudioDecoder(Consumer<String> status,MediaBufferSettings.Config buffers,HpAudioOutput.Counters counters){
+        this.status=status;this.buffers=buffers;this.counters=counters;
+        queue=new HpAudioJitter(buffers.adaptive());worker=new Thread(this::decode,"maclink-aac");worker.start();
     }
     void offer(int seq,long timestamp,byte[] au){synchronized(queue){if(running&&au.length>0&&au.length<=4096)queue.offer(seq,timestamp,au);}}
     boolean alive(){return running;}
-    String metrics(){synchronized(queue){return " hp_audio_jitter_wait_ms="+queue.targetWaitMs()+" hp_audio_late="+queue.late+" hp_audio_skipped="+queue.skipped+" hp_audio_overflow="+queue.overflow+" hp_audio_sink_restarts="+sinkRestarts+" hp_audio_pcm_bytes="+pcmBytes+" hp_audio_concealed_ms="+concealedMs+" hp_audio_clock_hz="+rtpClockRate+" hp_audio_cadence_ppm="+(rtpCadenceReady?Long.toString(rtpCadencePpm):"na")+" hp_audio_submitted="+submittedUnits+" hp_audio_decoded="+decodedUnits+" hp_audio_decoder_alive="+(running?1:0)+(outputMetrics());}}
+    String metrics(){synchronized(queue){return " hp_audio_jitter_wait_ms="+queue.targetWaitMs()+" hp_audio_late="+queue.late+" hp_audio_skipped="+queue.skipped+" hp_audio_overflow="+queue.overflow+" hp_audio_pcm_bytes="+pcmBytes+" hp_audio_concealed_ms="+concealedMs+" hp_audio_clock_hz="+rtpClockRate+" hp_audio_cadence_ppm="+(rtpCadenceReady?Long.toString(rtpCadencePpm):"na")+" hp_audio_submitted="+submittedUnits+" hp_audio_decoded="+decodedUnits+" hp_audio_decoder_alive="+(running?1:0)+(outputMetrics());}}
     private String outputMetrics(){HpAudioOutput output=sink;return output==null?"":output.metrics();}
     private void decode(){
         MediaCodec codec=null;HpAudioOutput output=null;
+        boolean ownsCodec=false;
         try{
+            CODEC_OWNER.lockInterruptibly();
+            ownsCodec=true;
+            if(!running)return;
             try{android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO);}catch(SecurityException ignored){}
             MediaFormat format=MediaFormat.createAudioFormat("audio/mp4a-latm",48000,2);
             // Decoder profile is supplied by csd-0, not the encoder profile hint.
@@ -46,8 +54,8 @@ final class HpAudioDecoder implements AutoCloseable {
                     long recoveryNow=android.os.SystemClock.elapsedRealtime();
                     if(recoveryNow-lastSinkRestart>=60000)sinkRestartWindow=0;
                     if(sinkRestartWindow>=3)throw new IllegalStateException("audio output restart limit");
-                    output.close();output=new HpAudioOutput(pcmRate,pcmChannels);sink=output;
-                    expectedOutputUs=-1;lastSinkRestart=recoveryNow;sinkRestartWindow++;sinkRestarts++;
+                    output.close();output=new HpAudioOutput(pcmRate,pcmChannels,buffers,counters);sink=output;
+                    expectedOutputUs=-1;lastSinkRestart=recoveryNow;sinkRestartWindow++;counters.restarts.incrementAndGet();
                     status.accept("HP audio output restarted");
                 }
                 if(pending==null){pending=queue.pollUnit(android.os.SystemClock.elapsedRealtime());if(pending==null)Thread.sleep(5);else pendingSince=android.os.SystemClock.elapsedRealtime();}
@@ -61,7 +69,7 @@ final class HpAudioDecoder implements AutoCloseable {
                         MediaFormat f=codec.getOutputFormat();
                         int encoding=f.containsKey(MediaFormat.KEY_PCM_ENCODING)?f.getInteger(MediaFormat.KEY_PCM_ENCODING):AudioFormat.ENCODING_PCM_16BIT;
                         if(encoding!=AudioFormat.ENCODING_PCM_16BIT)throw new IllegalStateException("audio PCM format");
-                        if(output!=null)output.close();pcmRate=f.getInteger(MediaFormat.KEY_SAMPLE_RATE);pcmChannels=f.getInteger(MediaFormat.KEY_CHANNEL_COUNT);expectedOutputUs=-1;output=new HpAudioOutput(pcmRate,pcmChannels);sink=output;status.accept("HP audio output: "+f.getInteger(MediaFormat.KEY_SAMPLE_RATE)+" Hz / "+f.getInteger(MediaFormat.KEY_CHANNEL_COUNT)+" channels");
+                        if(output!=null)output.close();pcmRate=f.getInteger(MediaFormat.KEY_SAMPLE_RATE);pcmChannels=f.getInteger(MediaFormat.KEY_CHANNEL_COUNT);expectedOutputUs=-1;output=new HpAudioOutput(pcmRate,pcmChannels,buffers,counters);sink=output;status.accept("HP audio output: "+f.getInteger(MediaFormat.KEY_SAMPLE_RATE)+" Hz / "+f.getInteger(MediaFormat.KEY_CHANNEL_COUNT)+" channels");
                     }else if(i>=0){
                         try{ByteBuffer b=codec.getOutputBuffer(i);if(output!=null&&b!=null&&info.size>0&&info.size<=65536){byte[] pcm=new byte[info.size];b.position(info.offset);b.limit(info.offset+info.size);b.get(pcm);long gap=expectedOutputUs<0?0:info.presentationTimeUs-expectedOutputUs;
                             if(gap>=15000&&gap<=60000){int frames=(int)(gap*pcmRate/1000000L);if(output.offer(new byte[frames*pcmChannels*2]))concealedMs+=frames*1000L/pcmRate;}
@@ -71,7 +79,21 @@ final class HpAudioDecoder implements AutoCloseable {
                 }
             }
         }catch(InterruptedException ignored){}catch(Exception|LinkageError e){if(running)status.accept("HP audio unavailable: "+e.getClass().getSimpleName());}
-        finally{synchronized(queue){running=false;queue.clear();}if(output!=null)output.close();sink=null;if(codec!=null){try{codec.stop();}catch(RuntimeException ignored){}try{codec.release();}catch(RuntimeException ignored){}}}
+        finally{
+            synchronized(queue){running=false;queue.clear();}
+            if(output!=null)output.close();
+            sink=null;
+            try{
+                if(codec!=null){
+                    try{codec.stop();}catch(RuntimeException ignored){}
+                    try{codec.release();}catch(RuntimeException ignored){}
+                }
+            }finally{if(ownsCodec)CODEC_OWNER.unlock();}
+        }
     }
-    @Override public void close(){synchronized(queue){running=false;queue.clear();}worker.interrupt();}
+    @Override public void close(){
+        synchronized(queue){running=false;queue.clear();}
+        HpAudioOutput output=sink;if(output!=null)output.close();
+        worker.interrupt();
+    }
 }

@@ -8,7 +8,7 @@
 #include <GLES3/gl3.h>
 #include <android/native_window.h>
 
-// All methods, including destruction, must run on the owning render thread.
+// Drawing uses the thread with the current context. Callers serialize detach and cleanup.
 class GpuRenderer {
 public:
     explicit GpuRenderer(VideoTiming* timing = nullptr) : timing_(timing) {}
@@ -206,7 +206,8 @@ void main(){
         program_=vao_=0;desktop_=fbo_=0;desktopW_=desktopH_=0;
         for(auto& texture:textures_)texture=0;
         width_=height_=0;
-        eglMakeCurrent(display_,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT);
+        if(eglGetCurrentContext()==context_&&context_!=EGL_NO_CONTEXT)
+            eglMakeCurrent(display_,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT);
         if(surface_!=EGL_NO_SURFACE)eglDestroySurface(display_,surface_);
         if(context_!=EGL_NO_CONTEXT)eglDestroyContext(display_,context_);
         eglTerminate(display_);

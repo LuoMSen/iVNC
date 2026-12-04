@@ -119,8 +119,15 @@ Java_dev_ivnc_nativeclient_NativeVideo_present(JNIEnv*, jclass, jlong handle) {
 }
 extern "C" JNIEXPORT void JNICALL
 Java_dev_ivnc_nativeclient_NativeVideo_destroy(JNIEnv*, jclass, jlong handle) {
-    std::lock_guard<std::mutex> lock(registryMutex);
-    registry.erase(handle);
+    std::shared_ptr<Entry> removed;
+    {
+        std::lock_guard<std::mutex> lock(registryMutex);
+        auto found=registry.find(handle);
+        if(found==registry.end())return;
+        removed=std::move(found->second);
+        registry.erase(found);
+    }
+    // Native cleanup can touch EGL and the window; keep the handle registry available.
 }
 
 extern "C" JNIEXPORT jintArray JNICALL

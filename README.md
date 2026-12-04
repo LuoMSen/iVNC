@@ -28,6 +28,9 @@ temperature is shown separately. CPU and GPU temperatures are unavailable.
 Use **Export JSON** in the performance panel to save a report through the Android
 file picker. The report contains device and aggregate media diagnostics, recent
 thermal and pacing samples, and no hostnames, usernames, passwords, or keys.
+AudioTrack underruns, stalls and rebuild counts accumulate across playback
+instances during a connection. AAC and AudioTrack ownership stays serialized
+until the previous instance releases its platform resources.
 
 ## Motivation
 
