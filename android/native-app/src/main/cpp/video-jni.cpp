@@ -111,7 +111,6 @@ Java_dev_ivnc_nativeclient_NativeVideo_dimensions(JNIEnv* env,jclass,jlong handl
     if(entry)lock=std::unique_lock<std::mutex>(entry->mutex);
     auto* decoder=entry?&entry->decoder:nullptr;
     if(!decoder)return nullptr;
-    std::lock_guard<std::mutex> render(entry->renderMutex);
     int values[6]={};decoder->dimensions(values);
     jintArray result=env->NewIntArray(6);
     if(result)env->SetIntArrayRegion(result,0,6,values);
