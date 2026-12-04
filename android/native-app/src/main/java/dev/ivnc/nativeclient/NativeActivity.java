@@ -263,6 +263,7 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
                 new AlertDialog.Builder(this).setTitle(tr("HPSS decoder","HPSS 解码器"))
                     .setSingleChoiceItems(new String[]{"FFmpeg",tr("MediaCodec (experimental)","MediaCodec（实验性）")},HighPerformance.experimentalHardware?1:0,(dialog,index)->{
                         HighPerformance.experimentalHardware=index==1;
+                        HighPerformance.hardwareBlocked=false;
                         getSharedPreferences("maclink-video",0).edit().putBoolean("experimental-hardware",index==1).apply();
                         dialog.dismiss();android.widget.Toast.makeText(this,tr("Applies to the next HPSS connection","下次 HPSS 连接生效"),android.widget.Toast.LENGTH_LONG).show();
                     }).setNegativeButton(tr("Cancel","取消"),null).show();break;
