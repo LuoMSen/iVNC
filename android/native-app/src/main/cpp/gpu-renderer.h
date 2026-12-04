@@ -97,11 +97,51 @@ void main(){
         glBindVertexArray(0);glUseProgram(0);glActiveTexture(GL_TEXTURE0);
         return glGetError()==GL_NO_ERROR;
     }
+    // Persistent desktop texture. Coordinates passed to composeStripe are top-left based.
+    bool allocateDesktop(int w,int h){
+        if(eglGetCurrentContext()!=context_||context_==EGL_NO_CONTEXT||w<1||h<1||w>4096||h>4096||int64_t(w)*h>8388608)return false;
+        if(desktop_&&desktopW_==w&&desktopH_==h)return true;
+        if(fbo_)glDeleteFramebuffers(1,&fbo_);
+        if(desktop_)glDeleteTextures(1,&desktop_);
+        fbo_=desktop_=0;desktopW_=desktopH_=0;
+        glGenTextures(1,&desktop_);glBindTexture(GL_TEXTURE_2D,desktop_);
+        glTexStorage2D(GL_TEXTURE_2D,1,GL_RGBA8,w,h);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+        glGenFramebuffers(1,&fbo_);glBindFramebuffer(GL_FRAMEBUFFER,fbo_);
+        glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,desktop_,0);
+        bool ok=glCheckFramebufferStatus(GL_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
+        if(ok){glDisable(GL_SCISSOR_TEST);glClearColor(0,0,0,1);glClear(GL_COLOR_BUFFER_BIT);}
+        glBindFramebuffer(GL_FRAMEBUFFER,0);glBindTexture(GL_TEXTURE_2D,0);
+        if(!ok||glGetError()!=GL_NO_ERROR){glDeleteFramebuffers(1,&fbo_);glDeleteTextures(1,&desktop_);fbo_=desktop_=0;return false;}
+        desktopW_=w;desktopH_=h;return true;
+    }
+    bool composeStripe(int top,int rows,bool bt709,bool fullRange){
+        if(!fbo_||top<0||rows<1||top>=desktopH_||width_!=desktopW_||rows!=height_)return false;
+        // Clip a padded bottom stripe without rescaling its visible rows.
+        int bottom=desktopH_-top-rows;
+        glBindFramebuffer(GL_FRAMEBUFFER,fbo_);
+        glDisable(GL_BLEND);glEnable(GL_SCISSOR_TEST);
+        glScissor(0,bottom<0?0:bottom,desktopW_,bottom<0?rows+bottom:rows);
+        bool ok=draw420(0,bottom,desktopW_,rows,bt709,fullRange);
+        glDisable(GL_SCISSOR_TEST);glBindFramebuffer(GL_FRAMEBUFFER,0);
+        return ok&&glGetError()==GL_NO_ERROR;
+    }
+    bool presentDesktop(){
+        if(!fbo_||eglGetCurrentContext()!=context_)return false;
+        EGLint w=0,h=0;
+        if(!eglQuerySurface(display_,surface_,EGL_WIDTH,&w)||!eglQuerySurface(display_,surface_,EGL_HEIGHT,&h)||w<1||h<1)return false;
+        glBindFramebuffer(GL_READ_FRAMEBUFFER,fbo_);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER,0);
+        glBlitFramebuffer(0,0,desktopW_,desktopH_,0,0,w,h,GL_COLOR_BUFFER_BIT,GL_NEAREST);
+        glBindFramebuffer(GL_FRAMEBUFFER,0);
+        return glGetError()==GL_NO_ERROR&&swap();
+    }
     bool swap(){return surface_!=EGL_NO_SURFACE&&eglSwapBuffers(display_,surface_)==EGL_TRUE;}
     void close(){
         if(display_==EGL_NO_DISPLAY)return;
-        if(context_!=EGL_NO_CONTEXT&&eglGetCurrentContext()==context_){glDeleteTextures(3,textures_);if(program_)glDeleteProgram(program_);if(vao_)glDeleteVertexArrays(1,&vao_);}
-        program_=vao_=0;
+        if(context_!=EGL_NO_CONTEXT&&eglGetCurrentContext()==context_){glDeleteTextures(3,textures_);if(fbo_)glDeleteFramebuffers(1,&fbo_);if(desktop_)glDeleteTextures(1,&desktop_);if(program_)glDeleteProgram(program_);if(vao_)glDeleteVertexArrays(1,&vao_);}
+        program_=vao_=0;desktop_=fbo_=0;desktopW_=desktopH_=0;
         for(auto& texture:textures_)texture=0;
         width_=height_=0;
         eglMakeCurrent(display_,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT);
@@ -111,6 +151,8 @@ void main(){
         surface_=EGL_NO_SURFACE;context_=EGL_NO_CONTEXT;display_=EGL_NO_DISPLAY;
     }
 private:
+    GLuint desktop_=0,fbo_=0;
+    int desktopW_=0,desktopH_=0;
     static GLuint compile(GLenum type,const char* source){GLuint shader=glCreateShader(type);if(!shader)return 0;glShaderSource(shader,1,&source,nullptr);glCompileShader(shader);GLint ok=0;glGetShaderiv(shader,GL_COMPILE_STATUS,&ok);if(!ok){glDeleteShader(shader);return 0;}return shader;}
     GLuint program_=0,vao_=0;
     GLuint textures_[3]={};
