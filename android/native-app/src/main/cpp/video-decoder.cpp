@@ -2,7 +2,9 @@
 #include "video-decoder.h"
 #include <algorithm>
 #include <cstring>
+#include <android/log.h>
 extern "C" {
+#include <libavutil/cpu.h>
 #include <libavutil/imgutils.h>
 }
 
@@ -18,12 +20,14 @@ VideoDecoder::VideoDecoder(int width, int height, int stripes)
     codec_->max_pixels = 8388608;
     // Keep slice threading bounded; frame threading would add pipeline latency.
     codec_->thread_count = int64_t(width) * height >= 3000000 ? 2 : 1;
-    codec_->thread_type = FF_THREAD_SLICE;
+    codec_->thread_type = (implementation->capabilities & AV_CODEC_CAP_SLICE_THREADS) ? FF_THREAD_SLICE : 0;
+    if(!codec_->thread_type)codec_->thread_count=1;
     codec_->flags |= AV_CODEC_FLAG_LOW_DELAY;
     if (avcodec_open2(codec_, implementation, nullptr) < 0) {
         avcodec_free_context(&codec_);
         return;
     }
+    __android_log_print(ANDROID_LOG_INFO,"MacLinkVideo","HEVC threads=%d active_type=%d cpu_flags=0x%x stripes=%d",codec_->thread_count,codec_->active_thread_type,av_get_cpu_flags(),stripes_);
     frame_ = av_frame_alloc();
     if (!frame_) { avcodec_free_context(&codec_); return; }
     try {
