@@ -25,6 +25,7 @@ final class NativeVideo {
     /** Posts the latest composition after queued stripes have caught up. */
     static native int present(long handle);
     /** Stripe, complete composition and last locked Surface width/height pairs. */
+    static native byte[] snapshot(long handle);
     static native int[] dimensions(long handle);
     static native void destroy(long handle);
 }
