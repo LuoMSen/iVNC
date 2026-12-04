@@ -31,7 +31,7 @@ final class DeviceStore {
     private boolean write(List<String> ids){return index.edit().putString("ids",new JSONArray(ids).toString()).commit();}
     synchronized List<Device> load()throws Exception{
         List<Device> result=new ArrayList<>();
-        for(String id:ids()){JSONObject record=new JSONObject(store(id).load());if(record.has("error")||record.isNull("profile"))throw new IllegalStateException("Device could not be unlocked");result.add(new Device(id,ConnectionProfile.parse(record.getJSONObject("profile"))));}
+        for(String id:ids()){JSONObject record=new JSONObject(store(id).load());if(record.has("error"))throw new IllegalStateException("Device could not be unlocked");if(record.isNull("profile"))continue;result.add(new Device(id,ConnectionProfile.parse(record.getJSONObject("profile"))));}
         return result;
     }
     synchronized String save(ConnectionProfile profile)throws Exception{
@@ -47,7 +47,7 @@ final class DeviceStore {
         List<String> ids=ids();if(!ids.contains(id))return true;
         // Keep the index entry until credential removal succeeds, so a failed deletion is visible.
         if(!store(id).forget())return false;
-        ids.remove(id);return write(ids);
+        ids.remove(id);return write(ids); // A missing credential is skipped on subsequent reads.
     }
     synchronized boolean migrate(ConnectionProfile legacy)throws Exception{
         if(legacy==null)return true;
