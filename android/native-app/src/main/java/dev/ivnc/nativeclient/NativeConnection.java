@@ -41,6 +41,7 @@ final class NativeConnection implements AutoCloseable {
         return value.contains("authentication")||value.contains("denied")||value.contains("does not permit")||value.contains("does not offer enhanced")||(value.contains("High Performance")&&value.contains("select Standard"));
     }
     ConnectionProfile profile(){return profile;}
+    void rememberCurrent(ConnectionProfile saved){if(profile!=null&&profile.matches(saved.host,saved.port,saved.username))profile=saved;}
     void connect(ConnectionProfile profile){suspend();this.profile=profile;wanted=true;retries=0;start();}
     void foreground(boolean visible){if(closed||foreground==visible)return;foreground=visible;if(visible){retries=0;start();}else {suspend();state=wanted?State.PAUSED:State.IDLE;}}
     void surface(Surface surface){if(this.surface!=surface){suspend();Surface old=this.surface;this.surface=surface;if(old!=null)worker.execute(old::release);if(surface==null)state=wanted?State.PAUSED:State.IDLE;}start();}
