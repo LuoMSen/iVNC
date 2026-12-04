@@ -51,6 +51,7 @@ VideoDecoder::~VideoDecoder() {
 
 void VideoDecoder::setWindow(ANativeWindow* window) {
     gpu_.close();gpuActive_=false;
+    gpuMailbox_.clear();
     ANativeWindow* previous = window_;
     window_ = window; // Incoming reference is owned even when the address is unchanged.
     if (previous) ANativeWindow_release(previous);
@@ -148,8 +149,17 @@ int VideoDecoder::preparePresentation() {
         memcpy(presentation_.data()+offset,pixels_.data()+offset,size_t(row-first)*width_*4);
         std::fill(changedRows_.begin()+first,changedRows_.begin()+row,false);
     }
+#ifdef MACLINK_EXPERIMENTAL_GPU
+    // Keep the GPU batch aligned with the prepared CPU mosaic. If a prior post
+    // failed, reseed rather than losing its pending dirty stripes.
+    if(prepared_)gpuReseed_=true;
+    gpuBatch_=gpuMailbox_.take();
+#endif
     prepared_=true;
     dirty_=false;
+#ifdef MACLINK_EXPERIMENTAL_GPU
+    if(!gpuCaptureFailed_.load())gpuCapture_=true;
+#endif
     return 1;
 }
 
@@ -166,9 +176,14 @@ int VideoDecoder::postPrepared() {
 #ifdef MACLINK_EXPERIMENTAL_GPU
     if(!gpuDisabled_){
         bool ok=gpuActive_?gpu_.attach():gpu_.open(window_);
-        if(ok)ok=gpu_.seedDesktop(presentation_.data(),width_,height_)&&gpu_.presentDesktop();
+        if(ok){
+            // The batch was frozen with the CPU presentation under the decoder lock.
+            if(!gpuActive_||gpuReseed_||gpuCaptureFailed_.load())ok=gpu_.seedDesktop(presentation_.data(),width_,height_);
+            else ok=gpu_.consume(gpuBatch_,stripes_);
+            if(ok)ok=gpu_.presentDesktop();
+        }
         if(ok)ok=gpu_.detach();
-        if(ok){gpuActive_=true;prepared_=false;surfaceWidth_=width_;surfaceHeight_=height_;return 0x10000;}
+        if(ok){gpuActive_=true;gpuReseed_=false;prepared_=false;surfaceWidth_=width_;surfaceHeight_=height_;return 0x10000;}
         gpu_.close();gpuActive_=false;gpuDisabled_=true;
         surfaceWidth_=0;surfaceHeight_=0;
     }
