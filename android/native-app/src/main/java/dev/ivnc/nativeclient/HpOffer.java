@@ -41,7 +41,7 @@ final class HpOffer implements AutoCloseable {
     }
     private static byte[] parameters(byte[] body,int start,int length,int field)throws Exception{Map<String,Object> map=HpPlist.decode(java.util.Arrays.copyOfRange(body,start,start+length));return (byte[])get(inflate((byte[])map.get(BLOB)),field);}
     record DisplayRequest(int width,int height,int hz){
-        DisplayRequest{if(width<640||height<480||width>4096||height>4096||(long)width*height>8388608||(hz!=30&&hz!=60))throw new IllegalArgumentException("HP display request");}
+        DisplayRequest{if(width<640||height<480||width>4096||height>4096||(long)width*height>8388608||(hz!=30&&hz!=60&&hz!=120))throw new IllegalArgumentException("HP display request");}
     }
     static volatile DisplayRequest displayRequest=new DisplayRequest(1920,1080,60);
     static byte[] virtualDisplay(){DisplayRequest d=displayRequest;return virtualDisplay(d);}
