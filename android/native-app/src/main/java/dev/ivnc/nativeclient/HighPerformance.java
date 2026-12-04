@@ -109,7 +109,7 @@ final class HighPerformance implements AutoCloseable {
     private long lastVideoPacket=now(),lastVideoControl=now(),lastRecoveryAt;
     private final long postIntervalNs=1000000000L/HpOffer.displayRequest.hz();
     private long nextPostNs;
-    private long decodeMaxNs,presentMaxNs;
+    private long decodeMaxNs,presentMaxNs,queueWaitMaxNs;
     private long previousPostNs,postGapCount,postGapSum,postGapMax,postJitterSum;
     private void recordPost(long ns){if(previousPostNs!=0){long gap=ns-previousPostNs;postGapCount++;postGapSum+=gap;postGapMax=Math.max(postGapMax,gap);postJitterSum+=Math.abs(gap-postIntervalNs);}previousPostNs=ns;}
     private final long[] decodeHistogram=new long[129],presentHistogram=new long[129];
@@ -172,7 +172,7 @@ final class HighPerformance implements AutoCloseable {
     private HpOffer.Answer decoderFormat;
     private void ensureDecoder(){if(answer==decoderFormat)return;if(decoder!=0){NativeVideo.destroy(decoder);decoder=0;}decoder=NativeVideo.create(answer.width(),answer.height(),answer.stripes());if(decoder==0)throw new IllegalStateException("HP decoder allocation");NativeVideo.surface(decoder,surface);firstPost=true;decoderFormat=answer;}
     private void accept(Datagram datagram)throws Exception{
-        int channel=datagram.channel();if(channel==1){queueWaitNs+=System.nanoTime()-datagram.receivedNs();queueSamples++;queuePeak=Math.max(queuePeak,queue.size()+1);}byte[] bytes=datagram.bytes();if(bytes.length<2)return;
+        int channel=datagram.channel();if(channel==1){long wait=System.nanoTime()-datagram.receivedNs();queueWaitNs+=wait;queueWaitMaxNs=Math.max(queueWaitMaxNs,wait);queueSamples++;queuePeak=Math.max(queuePeak,queue.size()+1);}byte[] bytes=datagram.bytes();if(bytes.length<2)return;
         if((bytes[1]&255)>=192&&(bytes[1]&255)<=223){byte[] plain=incoming[channel].rtcp(bytes);if(plain==null){authFailures++;return;}if(channel==1)lastVideoControl=now();if(plain.length>=16&&(plain[1]&255)==200){lsr[channel]=HpWire.u32(plain,10);senderAt[channel]=now();}return;}
         HpSrtp.Rtp rtp=incoming[channel].rtp(bytes);if(rtp==null){authFailures++;return;}if(channel==1)lastPacket=now();
 
@@ -194,6 +194,7 @@ final class HighPerformance implements AutoCloseable {
             events.event("metrics",String.format(java.util.Locale.ROOT,"hp_decode_p95_ms=%.2f hp_decode_p99_ms=%.2f hp_present_p95_ms=%.2f hp_present_p99_ms=%.2f hp_decode_max_ms=%.2f hp_present_max_ms=%.2f",percentile(decodeHistogram,95),percentile(decodeHistogram,99),percentile(presentHistogram,95),percentile(presentHistogram,99),decodeMaxNs/1000000.0,presentMaxNs/1000000.0));
             events.event("metrics",String.format(java.util.Locale.ROOT,"hp_post_gap_ms=%s hp_post_gap_max_ms=%s hp_post_jitter_ms=%s",postGapCount==0?"na":String.format(java.util.Locale.ROOT,"%.2f",postGapSum/1000000.0/postGapCount),postGapCount==0?"na":String.format(java.util.Locale.ROOT,"%.2f",postGapMax/1000000.0),postGapCount==0?"na":String.format(java.util.Locale.ROOT,"%.2f",postJitterSum/1000000.0/postGapCount)));
             postGapCount=postGapSum=postGapMax=postJitterSum=0;
+            events.event("metrics",String.format(java.util.Locale.ROOT,"hp_queue_wait_max_ms=%.2f",queueWaitMaxNs/1000000.0));queueWaitMaxNs=0;
             Arrays.fill(decodeHistogram,0);Arrays.fill(presentHistogram,0);decodeMaxNs=presentMaxNs=0;
             events.event("metrics",String.format(java.util.Locale.ROOT,"hp_decode_frame_estimate=%.1f",1000.0*decodedFrameEstimate.size()/elapsed));
             decodedFrameEstimate.clear();receivedFrames.clear();sampleAt=time;samplePosts=posts;samplePictures=pictures;sampleDecoded=decodeNs=presentNs=presentCalls=decodeCalls=queueWaitNs=queueSamples=queuePeak=0;
