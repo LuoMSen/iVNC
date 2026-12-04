@@ -2,7 +2,7 @@
 #pragma once
 #include <android/native_window.h>
 #include <cstdint>
-#include <map>
+#include <array>
 #include <vector>
 extern "C" {
 #include <libavcodec/avcodec.h>
@@ -34,5 +34,6 @@ private:
     ANativeWindow* window_ = nullptr;
     std::vector<uint8_t> pixels_, scratch_;
     std::vector<bool> seen_;
-    std::map<int64_t, int> pending_;
+    struct Pending { int64_t timestamp=0; int stripe=0; bool used=false; };
+    std::array<Pending,128> pending_{};
 };
