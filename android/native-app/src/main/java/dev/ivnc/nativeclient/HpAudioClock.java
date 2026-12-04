@@ -8,7 +8,8 @@ final class HpAudioClock {
     long rate(){return step*50;}
     long advance(long nextIndex,long nextTimestamp){
         if(index<0){index=nextIndex;timestamp=nextTimestamp;return 0;}
-        long gap=Math.max(1,nextIndex-index);
+        if(nextIndex<=index)return pts;
+        long gap=nextIndex-index;
         long delta=(nextTimestamp-timestamp)&0xffffffffL;
         if(timestamp>=0&&nextTimestamp>=0&&gap<=50&&delta%gap==0){
             long unit=delta/gap;
@@ -16,7 +17,7 @@ final class HpAudioClock {
                 if(candidate==unit)observations++;else{candidate=unit;observations=1;}
                 if(observations>=8)step=candidate;
             }else observations=0;
-        }
+        }else observations=0;
         long elapsed=Math.min(gap,250)*20000L;
         if(step>0&&timestamp>=0&&nextTimestamp>=0&&gap<=250&&delta>0&&Math.abs(delta-gap*step)<=step/4)
             elapsed=delta*20000L/step;
