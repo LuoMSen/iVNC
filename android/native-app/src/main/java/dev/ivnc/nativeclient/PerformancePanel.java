@@ -18,7 +18,7 @@ final class PerformancePanel {
     PerformancePanel(Activity activity){this.activity=activity;}
     private String tr(String en,String zh){return activity.getResources().getConfiguration().getLocales().get(0).getLanguage().equals("zh")?zh:en;}
     void update(String metrics){
-        if(!metrics.startsWith("hp_post_fps=")&&!metrics.startsWith("hp_posts=")&&!metrics.startsWith("hp_decode_p95_ms="))return;
+        if(!metrics.startsWith("hp_post_fps=")&&!metrics.startsWith("hp_posts=")&&!metrics.startsWith("hp_decode_p95_ms=")&&!metrics.startsWith("hp_post_gap_ms="))return;
         if(metrics.startsWith("hp_post_fps="))values.clear();
         for(String item:metrics.split(" ")){int eq=item.indexOf('=');if(eq>0)values.put(item.substring(0,eq),item.substring(eq+1));}
         sampledAt=android.os.SystemClock.elapsedRealtime();refresh();
@@ -83,6 +83,8 @@ final class PerformancePanel {
             tr("Mean presentation call","平均提交调用")+"\n"+metric("hp_present_ms","ms")+"\n\n"+
             tr("Decode P95 / P99 / max (stripe call)","解码 P95 / P99 / 最大值（条带调用）")+"\n"+metric("hp_decode_p95_ms","ms")+" / "+metric("hp_decode_p99_ms","ms")+" / "+metric("hp_decode_max_ms","ms")+"\n\n"+
             tr("Present P95 / P99 / max (call)","提交 P95 / P99 / 最大值（调用）")+"\n"+metric("hp_present_p95_ms","ms")+" / "+metric("hp_present_p99_ms","ms")+" / "+metric("hp_present_max_ms","ms")+"\n\n"+
+            tr("Post interval mean / max","提交间隔平均 / 最大")+"\n"+metric("hp_post_gap_ms","ms")+" / "+metric("hp_post_gap_max_ms","ms")+"\n\n"+
+            tr("Mean absolute deviation from requested interval","提交间隔相对请求周期的平均绝对偏差")+"\n"+metric("hp_post_jitter_ms","ms")+"\n\n"+
             tr("Mean packet queue wait","平均队列等待")+"\n"+metric("hp_queue_wait_ms","ms")+"\n\n"+
             tr("Observed queue peak","观测队列峰值")+"\n"+metric("hp_queue_peak","")+"\n\n"+
             tr("Audio packets / payload type","音频包 / 载荷类型")+"\n"+metric("hp_audio_packets","")+" / "+metric("hp_audio_pt","")+"\n\n"+
