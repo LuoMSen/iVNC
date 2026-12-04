@@ -31,6 +31,8 @@ class MacLinkViewer(private val activity: Activity, private val root: FrameLayou
     private val reserved: IntSupplier, private val action: Consumer<String>) {
     private val bar=ComposeView(activity)
     private val panel=ComposeView(activity)
+    private val reveal=android.widget.Button(activity)
+    private var hidden=false
     private var collapsed by mutableStateOf(false)
     private var opened by mutableStateOf(false)
     private var revision by mutableIntStateOf(0)
@@ -46,6 +48,11 @@ class MacLinkViewer(private val activity: Activity, private val root: FrameLayou
         root.addView(panel,FrameLayout.LayoutParams(dp(340),dp(520),Gravity.END or Gravity.BOTTOM))
         panel.visibility=View.GONE
         root.addView(bar,FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
+        reveal.text="⌃";reveal.contentDescription=tr("Restore controls","恢复工具栏")
+        reveal.alpha=.55f;reveal.minWidth=0;reveal.minimumWidth=0;reveal.setPadding(0,0,0,0)
+        root.addView(reveal,FrameLayout.LayoutParams(dp(48),dp(48),Gravity.BOTTOM or Gravity.END))
+        reveal.visibility=View.GONE
+        reveal.setOnClickListener{setHidden(false)}
         bar.setContent { Theme { Toolbar() } }
         panel.setContent { Theme { Panel() } }
         root.addOnLayoutChangeListener { _,_,_,_,_,_,_,_,_->layout() }
@@ -55,6 +62,8 @@ class MacLinkViewer(private val activity: Activity, private val root: FrameLayou
     fun layout(){
         val insets=root.rootWindowInsets?.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout())
         val bottom=maxOf(reserved.asInt,insets?.bottom?:0)+dp(8)
+        val rp=reveal.layoutParams as FrameLayout.LayoutParams
+        if(rp.bottomMargin!=bottom){rp.bottomMargin=bottom;reveal.layoutParams=rp}
         val b=bar.layoutParams as FrameLayout.LayoutParams
         if(b.bottomMargin!=bottom){b.bottomMargin=bottom;bar.layoutParams=b}
         val p=panel.layoutParams as FrameLayout.LayoutParams
@@ -66,8 +75,9 @@ class MacLinkViewer(private val activity: Activity, private val root: FrameLayou
             p.width=w;p.height=h;p.bottomMargin=bottom+dp(64);p.rightMargin=if(landscape)dp(12) else 0;p.gravity=gravity;panel.layoutParams=p
         }
     }
+    fun setHidden(value:Boolean){hidden=value;closePanel();bar.visibility=if(value)View.GONE else View.VISIBLE;reveal.visibility=if(value)View.VISIBLE else View.GONE;layout()}
     fun closePanel(){opened=false;panel.visibility=View.GONE}
-    fun back():Boolean{if(!opened)return false;closePanel();return true}
+    fun back():Boolean{if(hidden){setHidden(false);return true};if(!opened)return false;closePanel();return true}
     private fun togglePanel(){opened=!opened;revision++;panel.visibility=if(opened)View.VISIBLE else View.GONE;layout()}
     private fun invoke(id:String,close:Boolean=true){if(close)closePanel();action.accept(id);revision++}
     @Composable private fun Theme(content:@Composable ()->Unit){
@@ -108,7 +118,7 @@ class MacLinkViewer(private val activity: Activity, private val root: FrameLayou
                     Group(tr("Display","显示"),listOf(Triple("fit","Fit desktop","完整显示"),Triple("fill","Fill screen","铺满屏幕"),Triple("zoom-in","Zoom in","放大"),Triple("zoom-out","Zoom out","缩小"),Triple("refresh","Refresh desktop","刷新桌面"),Triple("display-settings","Virtual display","虚拟显示器")))
                     Group(tr("Input","输入"),listOf(Triple("drag-lock","Drag lock"+if(dragging.get())" ✓" else "","拖拽锁定"+if(dragging.get())" ✓" else ""),Triple("pointer-settings","Trackpad settings","触控板设置"),Triple("scroll","Scroll sensitivity","滚动灵敏度"),Triple("help","Gesture help","手势帮助")))
                     Group(tr("Clipboard","剪贴板"),listOf(Triple("clipboard-get","Get Mac clipboard","获取 Mac 剪贴板"),Triple("clipboard-send","Send Pad clipboard","发送 Pad 剪贴板")))
-                    Group(tr("Connection","连接"),listOf(Triple("connection","Connection settings","连接设置"),Triple("reconnect","Quick reconnect","快速重连"),Triple("save-device","Save current Mac","保存当前设备"),Triple("pipeline","Pipeline"+if(pipeline.get())" ✓" else "","流水线更新"+if(pipeline.get())" ✓" else ""),Triple("performance","Performance","性能监控"),Triple("snapshot","Export raw PNG","导出原始 PNG"),Triple("hud","Toggle HUD","切换 HUD"),Triple("log","Debug log","调试日志")))
+                    Group(tr("Connection","连接"),listOf(Triple("connection","Connection settings","连接设置"),Triple("reconnect","Quick reconnect","快速重连"),Triple("save-device","Save current Mac","保存当前设备"),Triple("pipeline","Pipeline"+if(pipeline.get())" ✓" else "","流水线更新"+if(pipeline.get())" ✓" else ""),Triple("performance","Performance","性能监控"),Triple("snapshot","Export raw PNG","导出原始 PNG"),Triple("hud","Show / hide HUD","显示 / 隐藏 HUD"),Triple("hide-toolbar","Hide toolbar","隐藏工具栏"),Triple("immersive-view","Immersive view","沉浸模式"),Triple("log","Debug log","调试日志")))
                     TextButton(onClick={invoke("disconnect")},modifier=Modifier.fillMaxWidth()){Text(tr("Disconnect","断开连接"),color=Color(0xffff8585))}
                 }
             }
