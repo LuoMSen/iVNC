@@ -83,7 +83,7 @@ final class HighPerformance implements AutoCloseable {
                 if(answer!=null){ensureDecoder();int count=0;while(packet!=null){accept(packet);if(++count>=64||decoderRecoveryPending)break;packet=queue.poll();}
                     long time=now();if(!decoderRecoveryPending)assembler.tick(time);if(decoderRecoveryPending){events.event("status","HP decoder recovery: errors="+decodeErrors);lastRecoveryAt=time;newOffer();continue;}if(time-lastPost>=8){long begin=System.nanoTime();int rendered=NativeVideo.present(decoder);presentNs+=System.nanoTime()-begin;presentCalls++;lastPost=time;if(rendered<0)throw new IllegalStateException("HP presentation");if((rendered&0x10000)!=0){posts++;if(firstPost||posts%30==0){firstPost=false;events.event("frames",Long.toString(posts));}}}
                     feedback(time);capture();
-                    if(time-lastRecoveryAt>=15000&&((time-lastVideoPacket>15000&&time-lastVideoControl>15000)||(time-lastPicture>10000&&time-lastVideoPacket<2000))){lastRecoveryAt=time;events.event("status","HP media recovery: picture_age_ms="+(time-lastPicture)+" video_age_ms="+(time-lastVideoPacket)+" control_age_ms="+(time-lastVideoControl)+" queue_drops="+queueDrops.get());newOffer();}
+                    if(HpRecoveryPolicy.shouldRecover(time,lastRecoveryAt,lastPicture,lastVideoPacket,lastVideoControl)){lastRecoveryAt=time;events.event("status","HP media recovery: picture_age_ms="+(time-lastPicture)+" video_age_ms="+(time-lastVideoPacket)+" control_age_ms="+(time-lastVideoControl)+" queue_drops="+queueDrops.get());newOffer();}
                 }else if(now()-started>15000)fail("High Performance negotiation timed out; reconnect");
             }
             // Sleep longer when idle; packet arrival wakes the worker immediately.
