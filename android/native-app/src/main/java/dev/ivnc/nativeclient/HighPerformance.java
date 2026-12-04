@@ -145,12 +145,13 @@ final class HighPerformance implements AutoCloseable {
     }
     /** Native TCP loop sends offers only after its encrypted record transition completes. */
     byte[] poll(){if(failed.get())throw new IllegalStateException("HP media failed");return control.poll();}
-    private void receive(int channel){byte[] buffer=new byte[2049];DatagramPacket packet=new DatagramPacket(buffer,buffer.length);try{while(running){packet.setLength(buffer.length);sockets[channel].receive(packet);
+    private void receive(int channel){try{android.os.Process.setThreadPriority(channel==0?android.os.Process.THREAD_PRIORITY_AUDIO:android.os.Process.THREAD_PRIORITY_DISPLAY);}catch(SecurityException ignored){}byte[] buffer=new byte[2049];DatagramPacket packet=new DatagramPacket(buffer,buffer.length);try{while(running){packet.setLength(buffer.length);sockets[channel].receive(packet);
         if(!peer.equals(packet.getAddress())||packet.getLength()>2048)continue;
         Datagram d=new Datagram(channel,copyPacket(buffer,packet.getLength()),System.nanoTime(),audioEpoch);
         if(channel==0){if(!audioQueue.offer(d)){Datagram dropped=audioQueue.poll();if(dropped!=null){audioQueueDrops.incrementAndGet();recycle(dropped);}if(!audioQueue.offer(d)){audioQueueDrops.incrementAndGet();recycle(d);}}}else if(!queue.offer(d)){queueDrops.incrementAndGet();recycle(d);continue;}if(channel==1)signal();
     }}catch(Exception error){if(running)fail("High Performance UDP receive failed");}}
     private void pump(){
+        try{android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DISPLAY);}catch(SecurityException ignored){}
         try{while(running&&!failed.get()){
             synchronized(state){Datagram packet=answer==null?null:queue.poll();
                 if(answer!=null){ensureDecoder();long age=oldestVideoMs();catchUp=MediaBufferPolicy.catchUp(buffers.adaptive(),catchUp,age,buffers.videoDelayMs());int budget=catchUp?128:64;int count=0;long batchStart=System.nanoTime();while(packet!=null&&running&&!failed.get()){try{if(packet.epoch()==audioEpoch)accept(packet);}finally{recycle(packet);}if(++count>=budget||decoderRecoveryPending||System.nanoTime()-batchStart>=Math.min(4000000L,postIntervalNs/3))break;packet=queue.poll();}
