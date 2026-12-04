@@ -31,13 +31,26 @@ final class HpOffer implements AutoCloseable {
         fields.addAll(List.of(f(13,ntp),f(14,2),f(16,0),f(18,1)));return proto(fields.toArray(new Field[0]));
     }
     private static byte[] payload(int type,int[] variants,String features,int last){List<Field> fields=new ArrayList<>();fields.add(f(1,type));for(int variant:variants)fields.add(f(2,proto(f(1,1),f(2,variant),f(3,50115),f(4,0))));fields.add(f(3,features));fields.add(f(4,last));return proto(fields.toArray(new Field[0]));}
-    record Answer(long audioSsrc,long videoSsrc,int width,int height,int stripes){}
+    record Answer(long audioSsrc,long videoSsrc,int width,int height,int stripes,String audioMetadata){
+        Answer(long audioSsrc,long videoSsrc,int width,int height,int stripes){this(audioSsrc,videoSsrc,width,height,stripes,"");}
+    }
     static Answer answer(byte[] body)throws Exception{
         if(body.length<18)throw new IllegalArgumentException("HP answer truncated");int audioSize=u16(body,8),videoSize=u16(body,10);if(audioSize==0||videoSize==0||18+audioSize+videoSize>body.length)throw new IllegalArgumentException("HP stream sizes");
         byte[] audio=parameters(body,18,audioSize,3),video=parameters(body,18+audioSize,videoSize,5);
         int width=Math.toIntExact(number(video,4)),height=Math.toIntExact(number(video,5)),stripes=Math.toIntExact(number(video,6));
         if(width<1||height<1||width>4096||height>4096||(long)width*height>8388608||stripes<1||stripes>64)throw new IllegalArgumentException("HP video geometry");
-        return new Answer(number(audio,1),number(video,1),width,height,stripes);
+        return new Answer(number(audio,1),number(video,1),width,height,stripes,audioMetadata(audio));
+    }
+    private static String audioMetadata(byte[] audio){
+        StringBuilder out=new StringBuilder();
+        for(Field field:fields(audio)){
+            if(field.id()==1)continue;
+            if(out.length()>512)break;
+            out.append(" f").append(field.id()).append('=');
+            if(field.value() instanceof Number n)out.append(n.longValue());
+            else if(field.value() instanceof byte[] b)out.append("bytes:").append(b.length);
+        }
+        return out.toString();
     }
     private static byte[] parameters(byte[] body,int start,int length,int field)throws Exception{Map<String,Object> map=HpPlist.decode(java.util.Arrays.copyOfRange(body,start,start+length));return (byte[])get(inflate((byte[])map.get(BLOB)),field);}
     record DisplayRequest(int width,int height,int hz,boolean hiDpi){
