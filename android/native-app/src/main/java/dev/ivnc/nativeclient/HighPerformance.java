@@ -20,7 +20,41 @@ final class HighPerformance implements AutoCloseable {
     private final ArrayBlockingQueue<Datagram> audioQueue=new ArrayBlockingQueue<>(64);
     private final java.util.concurrent.atomic.AtomicLong audioQueueDrops=new java.util.concurrent.atomic.AtomicLong();
     private long audioWaitNs,audioWaitSamples,audioWaitMaxNs;
-    private void drainAudio() throws Exception {for(int i=0;i<8;i++){Datagram d=audioQueue.poll();if(d==null)return;long wait=System.nanoTime()-d.receivedNs();audioWaitNs+=wait;audioWaitSamples++;audioWaitMaxNs=Math.max(audioWaitMaxNs,wait);accept(d);}}
+    private final Object audioLock=new Object();
+    private final Thread audioWorker;
+    private HpSrtp audioIncoming,audioOutgoing;
+    private long audioSsrc,audioLocalSsrc,audioHighest=-1,audioLsr,audioSenderAt,audioReportAt;
+    private int audioPort;
+    private volatile String audioMetrics="";
+    private void pumpAudio(){
+        android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO);
+        while(running&&!failed.get()){
+            try{
+                Datagram d=audioQueue.poll(20,java.util.concurrent.TimeUnit.MILLISECONDS);
+                synchronized(audioLock){
+                    if(audioIncoming==null)continue;
+                    if(d!=null){long wait=System.nanoTime()-d.receivedNs();audioWaitNs+=wait;audioWaitSamples++;audioWaitMaxNs=Math.max(audioWaitMaxNs,wait);acceptAudio(d.bytes());}
+                    long time=now();
+                    if(time-audioReportAt>=1000){
+                        audioReportAt=time;
+                        if(audioHighest>=0){byte[] report=audioOutgoing.protectRtcp(HpFeedback.report(audioLocalSsrc,audioSsrc,audioHighest,audioLsr,audioSenderAt==0?0:(time-audioSenderAt)*65536/1000));sockets[0].send(new DatagramPacket(report,report.length,peer,audioPort));}
+                        audioMetrics=" hp_audio_packets="+audioPackets+" hp_audio_bytes="+audioBytes+" hp_audio_pt="+audioPayload+" hp_audio_ts_step="+audioTimestampStep+(audioDecoder==null?"":audioDecoder.metrics())+" hp_audio_attempts="+audioAttempts+" hp_audio_net_drops="+audioQueueDrops.get()+" hp_audio_net_wait_ms="+String.format(java.util.Locale.ROOT,"%.2f",audioWaitNs/1000000.0/Math.max(1,audioWaitSamples))+" hp_audio_net_max_ms="+String.format(java.util.Locale.ROOT,"%.2f",audioWaitMaxNs/1000000.0);
+                        audioWaitNs=audioWaitSamples=audioWaitMaxNs=0;
+                    }
+                }
+            }catch(InterruptedException e){return;}catch(Exception e){if(running)events.event("status","HP audio transport: "+e.getClass().getSimpleName());}
+        }
+    }
+    private void acceptAudio(byte[] bytes){
+        if(bytes.length<2)return;
+        if((bytes[1]&255)>=192&&(bytes[1]&255)<=223){byte[] plain=audioIncoming.rtcp(bytes);if(plain!=null&&plain.length>=16&&(plain[1]&255)==200){audioLsr=HpWire.u32(plain,10);audioSenderAt=now();}return;}
+        HpSrtp.Rtp rtp=audioIncoming.rtp(bytes);if(rtp==null||rtp.ssrc()!=audioSsrc)return;
+        audioHighest=Math.max(audioHighest,HpSrtp.extend(audioHighest,rtp.seq()));audioPackets++;audioBytes+=rtp.payload().length;
+        if(audioLastTimestamp>=0)audioTimestampStep=(rtp.timestamp()-audioLastTimestamp)&0xffffffffL;audioLastTimestamp=rtp.timestamp();
+        if(rtp.payloadType()==101){if((audioDecoder==null||!audioDecoder.alive())&&audioAttempts<3&&(audioAttempts==0||now()-audioAttemptAt>=5000)){if(audioDecoder!=null)audioDecoder.close();audioAttempts++;audioAttemptAt=now();audioDecoder=new HpAudioDecoder(message->events.event("status",message));}if(audioDecoder!=null)audioDecoder.offer(rtp.seq(),rtp.payload());}
+        if(audioPayload!=rtp.payloadType()){audioPayload=rtp.payloadType();events.event("status","HP audio RTP: payload_type="+audioPayload);}
+    }
+
     private final ArrayBlockingQueue<byte[]> control=new ArrayBlockingQueue<>(8);
     private final AtomicBoolean failed=new AtomicBoolean();private volatile boolean running=true;private final Thread worker;
     private final java.util.concurrent.Semaphore wake=new java.util.concurrent.Semaphore(0);
@@ -58,7 +92,7 @@ final class HighPerformance implements AutoCloseable {
         if(!NativeVideo.AVAILABLE)throw new IllegalStateException("HP decoder unavailable");
         try{for(int channel=0;channel<2;channel++){sockets[channel]=new DatagramSocket(null);sockets[channel].setReceiveBufferSize(4*1024*1024);sockets[channel].bind(new InetSocketAddress(5900+channel));}}
         catch(Exception error){for(DatagramSocket socket:sockets)if(socket!=null)socket.close();throw error;}
-        worker=new Thread(this::pump,"ivnc-hp-media");active.set(this);worker.start();
+        audioWorker=new Thread(this::pumpAudio,"ivnc-hp-audio-transport");audioWorker.start();worker=new Thread(this::pump,"ivnc-hp-media");active.set(this);worker.start();
         for(int i=0;i<2;i++){final int channel=i;new Thread(()->receive(channel),"ivnc-hp-udp-"+i).start();}
         events.event("status","High Performance UDP channels ready");
     }
@@ -68,7 +102,7 @@ final class HighPerformance implements AutoCloseable {
         try{synchronized(state){
             if(encoding==1110){if(body.length<16)throw new IllegalArgumentException("HP message 1");newOffer();}
             else if(body.length>=20&&HpWire.u16(body,0)==1){ports[0]=HpWire.u16(body,8);ports[1]=HpWire.u16(body,14);if(ports[0]<1||ports[1]<1)throw new IllegalArgumentException("HP port");if(offer!=null)newOffer();}
-            else {if(offer==null)throw new IllegalArgumentException("HP unsolicited answer");answer=HpOffer.answer(body);audioLastTimestamp=-1;audioPayload=-1;events.event("status","HP audio negotiation:"+answer.audioMetadata());incoming=new HpSrtp[2];outgoing=new HpSrtp[2];for(int i=0;i<2;i++){incoming[i]=HpSrtp.from(offer.keys[i],true);outgoing[i]=HpSrtp.from(offer.keys[i],false);}assembler=new HpVideo(answer.videoSsrc(),answer.stripes(),this::picture);started=lastPicture=lastPacket=lastVideoPacket=lastVideoControl=now();events.event("size",answer.width()+","+answer.height());events.event("status","High Performance waiting for HEVC pictures");}
+            else {if(offer==null)throw new IllegalArgumentException("HP unsolicited answer");answer=HpOffer.answer(body);events.event("status","HP audio negotiation:"+answer.audioMetadata());incoming=new HpSrtp[2];outgoing=new HpSrtp[2];for(int i=0;i<2;i++){incoming[i]=HpSrtp.from(offer.keys[i],true);outgoing[i]=HpSrtp.from(offer.keys[i],false);}synchronized(audioLock){audioIncoming=HpSrtp.from(offer.keys[0],true);audioOutgoing=HpSrtp.from(offer.keys[0],false);audioSsrc=answer.audioSsrc();audioLocalSsrc=offer.ssrc[0];audioPort=ports[0];audioLastTimestamp=-1;audioPayload=-1;audioHighest=-1;audioLsr=audioSenderAt=audioReportAt=0;}assembler=new HpVideo(answer.videoSsrc(),answer.stripes(),this::picture);started=lastPicture=lastPacket=lastVideoPacket=lastVideoControl=now();events.event("size",answer.width()+","+answer.height());events.event("status","High Performance waiting for HEVC pictures");}
         }}catch(Exception error){fail("High Performance negotiation failed; select Standard to reconnect");}
     }
     private void newOffer(){
@@ -87,14 +121,14 @@ final class HighPerformance implements AutoCloseable {
     private void pump(){
         try{while(running&&!failed.get()){
             synchronized(state){Datagram packet=answer==null?null:queue.poll();
-                if(answer!=null){drainAudio();ensureDecoder();int count=0;while(packet!=null){drainAudio();accept(packet);if(++count>=64||decoderRecoveryPending)break;packet=queue.poll();}
-                    drainAudio();long time=now();if(!decoderRecoveryPending)assembler.tick(time);if(decoderRecoveryPending){events.event("status","HP decoder recovery: errors="+decodeErrors);lastRecoveryAt=time;newOffer();continue;}if(time-lastPost>=8){long begin=System.nanoTime();int rendered=NativeVideo.present(decoder);presentNs+=System.nanoTime()-begin;presentCalls++;lastPost=time;if(rendered<0)throw new IllegalStateException("HP presentation");if((rendered&0x10000)!=0){posts++;if(firstPost||posts%30==0){firstPost=false;events.event("frames",Long.toString(posts));}}}
+                if(answer!=null){ensureDecoder();int count=0;while(packet!=null){accept(packet);if(++count>=64||decoderRecoveryPending)break;packet=queue.poll();}
+                    long time=now();if(!decoderRecoveryPending)assembler.tick(time);if(decoderRecoveryPending){events.event("status","HP decoder recovery: errors="+decodeErrors);lastRecoveryAt=time;newOffer();continue;}if(time-lastPost>=8){long begin=System.nanoTime();int rendered=NativeVideo.present(decoder);presentNs+=System.nanoTime()-begin;presentCalls++;lastPost=time;if(rendered<0)throw new IllegalStateException("HP presentation");if((rendered&0x10000)!=0){posts++;if(firstPost||posts%30==0){firstPost=false;events.event("frames",Long.toString(posts));}}}
                     feedback(time);capture();
                     if(HpRecoveryPolicy.shouldRecover(time,lastRecoveryAt,lastPicture,lastVideoPacket,lastVideoControl)){lastRecoveryAt=time;events.event("status","HP media recovery: picture_age_ms="+(time-lastPicture)+" video_age_ms="+(time-lastVideoPacket)+" control_age_ms="+(time-lastVideoControl)+" queue_drops="+queueDrops.get());newOffer();}
                 }else if(now()-started>15000)fail("High Performance negotiation timed out; reconnect");
             }
             // Sleep longer when idle; packet arrival wakes the worker immediately.
-            if(queue.isEmpty()&&audioQueue.isEmpty())wake.tryAcquire(8,java.util.concurrent.TimeUnit.MILLISECONDS);
+            if(queue.isEmpty())wake.tryAcquire(8,java.util.concurrent.TimeUnit.MILLISECONDS);
             else if(answer==null)wake.tryAcquire(8,java.util.concurrent.TimeUnit.MILLISECONDS);
             wake.drainPermits();
         }}catch(InterruptedException ignored){}catch(Throwable error){if(running){String detail=error.getClass().getSimpleName();String message=error.getMessage();if(message!=null&&message.matches("HP HEVC stripe error -?[0-9]+|HP presentation|HP decoder allocation|HP acknowledgement|HP unsupported video payload"))detail+=": "+message;events.event("status","HP media exception: "+detail+" queue_drops="+queueDrops.get()+" decode_errors="+decodeErrors);fail("High Performance media processing failed ("+detail+"); reconnect");}}
@@ -106,7 +140,7 @@ final class HighPerformance implements AutoCloseable {
         int channel=datagram.channel();if(channel==1){queueWaitNs+=System.nanoTime()-datagram.receivedNs();queueSamples++;queuePeak=Math.max(queuePeak,queue.size()+1);}byte[] bytes=datagram.bytes();if(bytes.length<2)return;
         if((bytes[1]&255)>=192&&(bytes[1]&255)<=223){byte[] plain=incoming[channel].rtcp(bytes);if(plain==null){authFailures++;return;}if(channel==1)lastVideoControl=now();if(plain.length>=16&&(plain[1]&255)==200){lsr[channel]=HpWire.u32(plain,10);senderAt[channel]=now();}return;}
         HpSrtp.Rtp rtp=incoming[channel].rtp(bytes);if(rtp==null){authFailures++;return;}if(channel==1)lastPacket=now();
-        if(channel==0){if(rtp.ssrc()!=answer.audioSsrc())return;highest[0]=Math.max(highest[0],HpSrtp.extend(highest[0],rtp.seq()));audioPackets++;audioBytes+=rtp.payload().length;if(audioLastTimestamp>=0)audioTimestampStep=(rtp.timestamp()-audioLastTimestamp)&0xffffffffL;audioLastTimestamp=rtp.timestamp();if(rtp.payloadType()==101){if((audioDecoder==null||!audioDecoder.alive())&&audioAttempts<3&&(audioAttempts==0||now()-audioAttemptAt>=5000)){if(audioDecoder!=null)audioDecoder.close();audioAttempts++;audioAttemptAt=now();audioDecoder=new HpAudioDecoder(message->events.event("status",message));}if(audioDecoder!=null)audioDecoder.offer(rtp.seq(),rtp.payload());}if(audioPayload!=rtp.payloadType()){audioPayload=rtp.payloadType();events.event("status","HP audio RTP: payload_type="+audioPayload+" payload_bytes="+rtp.payload().length+" extension_bytes="+rtp.extension().length);}return;}
+
         lastVideoPacket=now();if(rtp.payloadType()!=100)throw new IllegalArgumentException("HP unsupported video payload");packets++;if(rtp.ssrc()==answer.videoSsrc())highest[1]=Math.max(highest[1],HpSrtp.extend(highest[1],rtp.seq()));assembler.push(rtp,now());
     }
     private void picture(HpVideo.Picture picture){
@@ -116,17 +150,17 @@ final class HighPerformance implements AutoCloseable {
     }
     private void feedback(long time)throws Exception{
         if(time-lastRate>=50){lastRate=time;send(1,HpFeedback.rate(offer.ssrc[1],pictures,time-lastPacket,packets));}
-        if(time-lastReport>=1000){lastReport=time;for(int i=0;i<2;i++)if(highest[i]>=0)send(i,HpFeedback.report(offer.ssrc[i],i==0?answer.audioSsrc():answer.videoSsrc(),highest[i],lsr[i],senderAt[i]==0?0:(time-senderAt[i])*65536/1000));
+        if(time-lastReport>=1000){lastReport=time;for(int i=1;i<2;i++)if(highest[i]>=0)send(i,HpFeedback.report(offer.ssrc[i],i==0?answer.audioSsrc():answer.videoSsrc(),highest[i],lsr[i],senderAt[i]==0?0:(time-senderAt[i])*65536/1000));
             long elapsed=Math.max(1,time-sampleAt);
             int[] geometry=NativeVideo.dimensions(decoder);
             if(geometry==null||geometry.length!=6)geometry=new int[6];
             events.event("metrics",String.format(java.util.Locale.ROOT,"hp_post_fps=%.1f hp_stripes_s=%.1f hp_decoded_stripes_s=%.1f hp_decode_ms=%.2f hp_present_ms=%.2f hp_queue_wait_ms=%.2f hp_queue_peak=%d hp_backend=FFmpeg hp_rx_fps=%.1f hp_answer_width=%d hp_answer_height=%d hp_answer_stripes=%d hp_stripe_w=%d hp_stripe_h=%d hp_composite_w=%d hp_composite_h=%d hp_surface_w=%d hp_surface_h=%d",1000.0*(posts-samplePosts)/elapsed,1000.0*(pictures-samplePictures)/elapsed,1000.0*sampleDecoded/elapsed,decodeNs/1000000.0/Math.max(1,decodeCalls),presentNs/1000000.0/Math.max(1,presentCalls),queueWaitNs/1000000.0/Math.max(1,queueSamples),queuePeak,1000.0*receivedFrames.size()/elapsed,answer.width(),answer.height(),answer.stripes(),geometry[0],geometry[1],geometry[2],geometry[3],geometry[4],geometry[5]));
             receivedFrames.clear();sampleAt=time;samplePosts=posts;samplePictures=pictures;sampleDecoded=decodeNs=presentNs=presentCalls=decodeCalls=queueWaitNs=queueSamples=queuePeak=0;
-            events.event("metrics","hp_posts="+posts+" hp_pictures="+pictures+" hp_packets="+packets+" hp_auth_rejects="+authFailures+" hp_queue="+queue.size()+" hp_decode_errors="+decodeErrors+" hp_audio_packets="+audioPackets+" hp_audio_bytes="+audioBytes+" hp_audio_pt="+audioPayload+" hp_audio_ts_step="+audioTimestampStep+(audioDecoder==null?"":audioDecoder.metrics())+" hp_audio_attempts="+audioAttempts+" hp_audio_net_drops="+audioQueueDrops.get()+" hp_audio_net_wait_ms="+String.format(java.util.Locale.ROOT,"%.2f",audioWaitNs/1000000.0/Math.max(1,audioWaitSamples))+" hp_audio_net_max_ms="+String.format(java.util.Locale.ROOT,"%.2f",audioWaitMaxNs/1000000.0)+" hp_queue_drops="+queueDrops.get()+" hp_recoveries="+recoveries+" hp_picture_age_ms="+(time-lastPicture)+" hp_video_age_ms="+(time-lastVideoPacket)+" hp_control_age_ms="+(time-lastVideoControl));audioWaitNs=audioWaitSamples=audioWaitMaxNs=0;}
+            events.event("metrics","hp_posts="+posts+" hp_pictures="+pictures+" hp_packets="+packets+" hp_auth_rejects="+authFailures+" hp_queue="+queue.size()+" hp_decode_errors="+decodeErrors+audioMetrics+" hp_queue_drops="+queueDrops.get()+" hp_recoveries="+recoveries+" hp_picture_age_ms="+(time-lastPicture)+" hp_video_age_ms="+(time-lastVideoPacket)+" hp_control_age_ms="+(time-lastVideoControl));}
     }
     private void send(int channel,byte[] plain)throws Exception{byte[] bytes=outgoing[channel].protectRtcp(plain);sockets[channel].send(new DatagramPacket(bytes,bytes.length,peer,ports[channel]));}
     private void clearControl(){byte[] bytes;while((bytes=control.poll())!=null)Arrays.fill(bytes,(byte)0);}
-    private void resetCrypto(){audioAttempts=0;audioAttemptAt=0;if(audioDecoder!=null){audioDecoder.close();audioDecoder=null;}if(incoming!=null)for(HpSrtp context:incoming)if(context!=null)context.close();if(outgoing!=null)for(HpSrtp context:outgoing)if(context!=null)context.close();incoming=outgoing=null;}
+    private void resetCrypto(){synchronized(audioLock){audioAttempts=0;audioAttemptAt=0;if(audioDecoder!=null){audioDecoder.close();audioDecoder=null;}if(audioIncoming!=null)audioIncoming.close();if(audioOutgoing!=null)audioOutgoing.close();audioIncoming=audioOutgoing=null;audioQueue.clear();audioMetrics="";}if(incoming!=null)for(HpSrtp context:incoming)if(context!=null)context.close();if(outgoing!=null)for(HpSrtp context:outgoing)if(context!=null)context.close();incoming=outgoing=null;}
     private void fail(String message){if(failed.compareAndSet(false,true))events.event("error",message);}
-    @Override public void close(){running=false;active.compareAndSet(this,null);for(DatagramSocket socket:sockets)socket.close();worker.interrupt();try{worker.join(5000);}catch(InterruptedException ignored){}clearControl();}
+    @Override public void close(){running=false;active.compareAndSet(this,null);for(DatagramSocket socket:sockets)socket.close();audioWorker.interrupt();worker.interrupt();try{audioWorker.join(1000);worker.join(5000);}catch(InterruptedException ignored){}clearControl();}
 }
