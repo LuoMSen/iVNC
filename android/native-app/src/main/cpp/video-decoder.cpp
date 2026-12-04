@@ -16,7 +16,8 @@ VideoDecoder::VideoDecoder(int width, int height, int stripes)
     codec_ = avcodec_alloc_context3(implementation);
     if (!codec_) return;
     codec_->max_pixels = 8388608;
-    codec_->thread_count = 1;
+    // Keep slice threading bounded; frame threading would add pipeline latency.
+    codec_->thread_count = int64_t(width) * height >= 3000000 ? 2 : 1;
     codec_->thread_type = FF_THREAD_SLICE;
     codec_->flags |= AV_CODEC_FLAG_LOW_DELAY;
     if (avcodec_open2(codec_, implementation, nullptr) < 0) {
@@ -83,12 +84,13 @@ int VideoDecoder::paint(int stripe) {
     const int* coefficients = sws_getCoefficients(matrix);
     sws_setColorspaceDetails(scaler_, coefficients, frame_->color_range == AVCOL_RANGE_JPEG,
         coefficients, 1, 0, 1 << 16, 1 << 16);
-    scratch_.resize(size_t(width_) * frame_->height * 4);
-    uint8_t* destinations[] = { scratch_.data(), nullptr, nullptr, nullptr };
+    const bool padded = frame_->height > height_ - y;
+    if (padded) scratch_.resize(size_t(width_) * frame_->height * 4);
+    uint8_t* destinations[] = { padded ? scratch_.data() : pixels_.data() + size_t(y) * width_ * 4, nullptr, nullptr, nullptr };
     int strides[] = { width_ * 4, 0, 0, 0 };
     if (sws_scale(scaler_, frame_->data, frame_->linesize, 0, frame_->height, destinations, strides) <= 0) return -7;
-    memcpy(pixels_.data() + size_t(y) * width_ * 4, scratch_.data(),
-        size_t(std::min(frame_->height, height_ - y)) * width_ * 4);
+    if (padded) memcpy(pixels_.data() + size_t(y) * width_ * 4, scratch_.data(),
+        size_t(height_ - y) * width_ * 4);
     decodedWidth_=frame_->width; decodedHeight_=frame_->height;
     seen_[stripe] = true;
     dirty_ = true;
@@ -112,9 +114,13 @@ int VideoDecoder::present() {
         ANativeWindow_unlockAndPost(window_);
         return 0;
     }
-    for (int row = 0; row < height_; row++)
-        memcpy(static_cast<uint8_t*>(buffer.bits) + size_t(row) * buffer.stride * 4,
-            pixels_.data() + size_t(row) * width_ * 4, size_t(width_) * 4);
+    if (buffer.stride == width_) {
+        memcpy(buffer.bits, pixels_.data(), size_t(width_) * height_ * 4);
+    } else {
+        for (int row = 0; row < height_; row++)
+            memcpy(static_cast<uint8_t*>(buffer.bits) + size_t(row) * buffer.stride * 4,
+                pixels_.data() + size_t(row) * width_ * 4, size_t(width_) * 4);
+    }
     ANativeWindow_unlockAndPost(window_);
     dirty_ = false;
     return 0x10000;
