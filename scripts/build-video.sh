@@ -31,7 +31,13 @@ fi
 make -j8 > "$VIDEO_ROOT/build.log" 2>&1
 make install > "$VIDEO_ROOT/install.log" 2>&1
 for lib in avutil avcodec swscale; do cp "$VIDEO_ROOT/install/lib/lib${lib}.so" "$OUT/"; done
-"$TOOLCHAIN/bin/aarch64-linux-android31-clang++" -std=c++17 -fexceptions -O3 -fPIC -shared \
+GPU_FLAGS=()
+case "${MACLINK_EXPERIMENTAL_GPU:-0}" in
+  0) ;;
+  1) GPU_FLAGS+=(-DMACLINK_EXPERIMENTAL_GPU=1) ;;
+  *) echo "MACLINK_EXPERIMENTAL_GPU must be 0 or 1" >&2; exit 2 ;;
+esac
+"$TOOLCHAIN/bin/aarch64-linux-android31-clang++" ${GPU_FLAGS[@]+"${GPU_FLAGS[@]}"} -std=c++17 -fexceptions -O3 -fPIC -shared \
   -I"$VIDEO_ROOT/install/include" -L"$OUT" \
   "$PROJECT_ROOT/android/native-app/src/main/cpp/video-decoder.cpp" \
   "$PROJECT_ROOT/android/native-app/src/main/cpp/video-jni.cpp" \
