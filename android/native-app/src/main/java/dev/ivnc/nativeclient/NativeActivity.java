@@ -169,6 +169,17 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
     private int requestedModeId=-1;
     private Surface ratedSurface;
     private int requestedSurfaceHz=-1;
+    private void updateDisplayCapacity(){
+        android.view.Display display=getDisplay();
+        if(display==null)return;
+        android.view.Display.Mode current=display.getMode();
+        float max=current.getRefreshRate();
+        for(android.view.Display.Mode mode:display.getSupportedModes()){
+            if(mode.getPhysicalWidth()==current.getPhysicalWidth()&&mode.getPhysicalHeight()==current.getPhysicalHeight())
+                max=Math.max(max,mode.getRefreshRate());
+        }
+        MediaBufferSettings.displayCapacityHz=max>=119?120:max>=59?60:30;
+    }
     private void updateDisplayMode(){
         android.view.Display display=getDisplay();
         if(display==null)return;
@@ -370,8 +381,9 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
             if(value.startsWith("hp_requested_hz=")){
                 HpOffer.DisplayRequest sent=performancePanel.sessionRequest();
                 if(sent!=null)activeRequest=sent;
-            }
-            refreshHud();return;
+                refreshHud();
+            }else if(value.startsWith("hp_posts="))refreshHud();
+            return;
         }
         if(performancePanel!=null&&(kind.equals("error")||(kind.equals("status")&&(value.startsWith("Connecting")||value.equals("Native connection ended")))))performancePanel.reset();
         if(kind.equals("protocol"))return;
@@ -604,7 +616,7 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
         state.putString("maclink-pending-performance-report",pendingPerformanceReport);
     }
     @Override protected void onStart(){super.onStart();thermalMonitor.start();}
-    @Override protected void onResume(){super.onResume();hudHandler.removeCallbacks(hudTick);hudHandler.post(hudTick);resumed=true;clipboard.focus(hasWindowFocus());connection.foreground(true);updateScreenAwake();}
+    @Override protected void onResume(){super.onResume();hudHandler.removeCallbacks(hudTick);hudHandler.post(hudTick);resumed=true;updateDisplayCapacity();clipboard.focus(hasWindowFocus());connection.foreground(true);updateScreenAwake();}
     @Override protected void onPause(){hudHandler.removeCallbacks(hudTick);resumed=false;resetTextureRate();updateDisplayMode();clipboard.focus(false);releaseMouse();if(trackpad!=null)trackpad.cancel();touchActive=false;if(keyboardDock!=null)keyboardDock.stopRepeating();super.onPause();}
     @Override protected void onStop(){debugLog.add("status","Activity stopped; suspending connection");offline();connection.foreground(false);thermalMonitor.stop();getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);super.onStop();}
     @Override protected void onDestroy(){hudHandler.removeCallbacks(hudTick);if(performancePanel!=null)performancePanel.close();connection.close();saved.close();super.onDestroy();}

@@ -153,6 +153,7 @@ void NativeSession::run(JNIEnv* current,const char* host,int port,jstring user,j
             }
         }
     }
+    running=false;
     if(inputOverflow.exchange(false))emit("error","Input queue exhausted; reconnect to resume input");
     closeHighPerformance(this);
     env->CallVoidMethod(tunnel,env->GetMethodID(tunnelClass,"close","()V"));

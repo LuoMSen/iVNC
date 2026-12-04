@@ -23,7 +23,7 @@ final class PerformanceReport {
         "hp_rtp_missing_estimate", "hp_auth_rejects", "hp_decode_errors", "hp_decode_queue",
         "hp_decode_queue_bytes", "hp_decode_queue_age_ms", "hp_decode_queue_overflows",
         "hp_video_oldest_ms", "hp_video_delay_target_ms", "hp_video_catchup",
-        "hp_video_backlog_recoveries", "hp_submit_target_hz", "hp_recoveries", "hp_presentation_buffers", "hp_render_status",
+        "hp_video_backlog_recoveries", "hp_submit_target_hz", "hp_local_ceiling_hz", "hp_recoveries", "hp_presentation_buffers", "hp_render_status",
         "hp_ffmpeg_threads_requested", "hp_ffmpeg_threads", "hp_ffmpeg_thread_type", "hp_ffmpeg_slice_capable",
         "hp_ffmpeg_cpu_flags", "hp_ffmpeg_neon", "hp_policy_mode", "hp_policy_reasons", "hp_policy_batch",
         "hp_policy_threads_next", "hp_policy_threads_applied",

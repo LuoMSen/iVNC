@@ -18,8 +18,8 @@ import androidx.compose.ui.unit.sp
 class MacLinkPerformance(activity:Activity,onExport:Runnable){
     private val dialog=ComponentDialog(activity)
     private var report by mutableStateOf("")
-    private var exportEnabled by mutableStateOf(false)
-    fun setExportEnabled(value:Boolean){exportEnabled=value}
+    private var canExport by mutableStateOf(false)
+    fun setExportEnabled(value:Boolean){canExport=value}
     fun update(value:String){report=value}
     fun showing()=dialog.isShowing
     fun close(){if(dialog.isShowing)dialog.dismiss()}
@@ -43,7 +43,7 @@ class MacLinkPerformance(activity:Activity,onExport:Runnable){
                             }
                         }
                         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                            OutlinedButton(onClick={onExport.run()},enabled=exportEnabled,modifier=Modifier.weight(1f)){
+                            OutlinedButton(onClick={onExport.run()},enabled=canExport,modifier=Modifier.weight(1f)){
                                 Text(if(zh)"导出 JSON" else "Export JSON")
                             }
                             Button(onClick={close()},modifier=Modifier.weight(1f)){Text(if(zh)"关闭" else "Close")}

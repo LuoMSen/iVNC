@@ -12,6 +12,7 @@ final class MediaBufferSettings {
         int refresh=config.mode().remoteHz(selected.hz());
         return refresh==selected.hz()?selected:new HpOffer.DisplayRequest(selected.width(),selected.height(),refresh,selected.hiDpi());
     }
+    static volatile int displayCapacityHz=120;
     static volatile Config current=new Config(16,100,500,true);
     static void load(Context c){SharedPreferences p=c.getSharedPreferences("maclink-media",0);current=new Config(p.getInt("videoMb",16),p.getInt("videoDelayMs",100),p.getInt("audioMs",500),p.getBoolean("adaptive",true),p.getBoolean("tripleBuffer",false),p.getInt("decoderThreads",0),p.getBoolean("gpu",false),HpPerformancePolicy.Mode.load(p.getString("performanceMode","CLARITY")));}
     static void save(Context c,Config v){current=v;c.getSharedPreferences("maclink-media",0).edit().putInt("videoMb",v.videoMb()).putInt("videoDelayMs",v.videoDelayMs()).putInt("audioMs",v.audioMs()).putBoolean("adaptive",v.adaptive()).putBoolean("tripleBuffer",v.tripleBuffer()).putInt("decoderThreads",v.decoderThreads()).putBoolean("gpu",v.gpu()).putString("performanceMode",v.mode().name()).apply();}
