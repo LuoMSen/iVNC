@@ -125,3 +125,8 @@ void VideoDecoder::dimensions(int* out) const {
     if (!seen_.empty() && std::all_of(seen_.begin(),seen_.end(),[](bool seen){return seen;})){out[2]=width_;out[3]=height_;}
     out[4]=surfaceWidth_;out[5]=surfaceHeight_;
 }
+
+const uint8_t* VideoDecoder::snapshot(int& width,int& height) const {
+    if(seen_.empty()||!std::all_of(seen_.begin(),seen_.end(),[](bool seen){return seen;}))return nullptr;
+    width=width_;height=height_;return pixels_.data();
+}
