@@ -18,7 +18,7 @@ final class HpAudioDecoder implements AutoCloseable {
     private final Thread worker;
     private final Consumer<String> status;
     private volatile HpAudioOutput sink;
-    private volatile long pcmBytes;
+    private volatile long pcmBytes,sinkRestarts;
     private volatile long submittedUnits,decodedUnits,rtpClockRate,concealedMs,rtpCadencePpm;
     private volatile boolean rtpCadenceReady;
     HpAudioDecoder(Consumer<String> status){
@@ -26,7 +26,7 @@ final class HpAudioDecoder implements AutoCloseable {
     }
     void offer(int seq,long timestamp,byte[] au){synchronized(queue){if(running&&au.length>0&&au.length<=4096)queue.offer(seq,timestamp,au);}}
     boolean alive(){return running;}
-    String metrics(){synchronized(queue){return " hp_audio_jitter_wait_ms="+queue.targetWaitMs()+" hp_audio_late="+queue.late+" hp_audio_skipped="+queue.skipped+" hp_audio_overflow="+queue.overflow+" hp_audio_pcm_bytes="+pcmBytes+" hp_audio_concealed_ms="+concealedMs+" hp_audio_clock_hz="+rtpClockRate+" hp_audio_cadence_ppm="+(rtpCadenceReady?Long.toString(rtpCadencePpm):"na")+" hp_audio_submitted="+submittedUnits+" hp_audio_decoded="+decodedUnits+" hp_audio_decoder_alive="+(running?1:0)+(outputMetrics());}}
+    String metrics(){synchronized(queue){return " hp_audio_jitter_wait_ms="+queue.targetWaitMs()+" hp_audio_late="+queue.late+" hp_audio_skipped="+queue.skipped+" hp_audio_overflow="+queue.overflow+" hp_audio_sink_restarts="+sinkRestarts+" hp_audio_pcm_bytes="+pcmBytes+" hp_audio_concealed_ms="+concealedMs+" hp_audio_clock_hz="+rtpClockRate+" hp_audio_cadence_ppm="+(rtpCadenceReady?Long.toString(rtpCadencePpm):"na")+" hp_audio_submitted="+submittedUnits+" hp_audio_decoded="+decodedUnits+" hp_audio_decoder_alive="+(running?1:0)+(outputMetrics());}}
     private String outputMetrics(){HpAudioOutput output=sink;return output==null?"":output.metrics();}
     private void decode(){
         MediaCodec codec=null;HpAudioOutput output=null;
@@ -40,8 +40,16 @@ final class HpAudioDecoder implements AutoCloseable {
             codec=name==null?MediaCodec.createDecoderByType("audio/mp4a-latm"):MediaCodec.createByCodecName(name);codec.configure(format,null,null,0);codec.start();
             status.accept("HP audio decoder started: "+codec.getName());
             MediaCodec.BufferInfo info=new MediaCodec.BufferInfo();HpAudioJitter.Unit pending=null;HpAudioClock clock=new HpAudioClock();long pts=0,expectedOutputUs=-1;int pcmRate=0,pcmChannels=0;boolean reported=false;long pendingSince=0,lastOutput=android.os.SystemClock.elapsedRealtime(),firstOutstanding=0;
+            long lastSinkRestart=0;int sinkRestartWindow=0;
             while(running){
-                if(output!=null&&!output.alive())throw new IllegalStateException("audio output stopped");
+                if(output!=null&&!output.alive()){
+                    long recoveryNow=android.os.SystemClock.elapsedRealtime();
+                    if(recoveryNow-lastSinkRestart>=60000)sinkRestartWindow=0;
+                    if(sinkRestartWindow>=3)throw new IllegalStateException("audio output restart limit");
+                    output.close();output=new HpAudioOutput(pcmRate,pcmChannels);sink=output;
+                    expectedOutputUs=-1;lastSinkRestart=recoveryNow;sinkRestartWindow++;sinkRestarts++;
+                    status.accept("HP audio output restarted");
+                }
                 if(pending==null){pending=queue.pollUnit(android.os.SystemClock.elapsedRealtime());if(pending==null)Thread.sleep(5);else pendingSince=android.os.SystemClock.elapsedRealtime();}
                 if(pending!=null){int i=codec.dequeueInputBuffer(0);if(i>=0){ByteBuffer b=codec.getInputBuffer(i);if(b==null||b.capacity()<pending.data().length)throw new IllegalStateException("audio input capacity");b.clear();b.put(pending.data());pts=clock.advance(pending.index(),pending.timestamp());rtpClockRate=clock.rate();rtpCadencePpm=clock.driftPpm();rtpCadenceReady=clock.driftReady();codec.queueInputBuffer(i,0,pending.data().length,pts,0);pending=null;submittedUnits++;if(firstOutstanding==0)firstOutstanding=android.os.SystemClock.elapsedRealtime();}}
                 long now=android.os.SystemClock.elapsedRealtime();
