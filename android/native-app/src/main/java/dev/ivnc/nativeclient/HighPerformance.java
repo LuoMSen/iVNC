@@ -19,6 +19,8 @@ final class HighPerformance implements AutoCloseable {
     private final ArrayBlockingQueue<Datagram> queue=new ArrayBlockingQueue<>(4096);
     private final ArrayBlockingQueue<byte[]> control=new ArrayBlockingQueue<>(8);
     private final AtomicBoolean failed=new AtomicBoolean();private volatile boolean running=true;private final Thread worker;
+    private final java.util.concurrent.Semaphore wake=new java.util.concurrent.Semaphore(0);
+    private void signal(){if(wake.availablePermits()==0)wake.release();}
     private final Object state=new Object();private HpOffer offer;private HpOffer.Answer answer;private HpSrtp[] incoming,outgoing;private HpVideo assembler;private long decoder;
     // Disabled until an explicit experimental setting is wired in.
     static volatile boolean experimentalHardware=false;
@@ -56,13 +58,13 @@ final class HighPerformance implements AutoCloseable {
         if(now()-recoveryWindow>30000){recoveryWindow=now();recoveries=0;}
         if(offer!=null&&recoveries++>=3){fail("High Performance recovery limit reached; select Standard to reconnect");return;}
         resetCrypto();if(offer!=null)offer.close();offer=new HpOffer();answer=null;assembler=null;queue.clear();
-        Arrays.fill(highest,-1);Arrays.fill(lsr,0);Arrays.fill(senderAt,0);clearControl();control.offer(offer.build());started=lastPicture=now();events.event("status","High Performance encrypted media offer ready");
+        Arrays.fill(highest,-1);Arrays.fill(lsr,0);Arrays.fill(senderAt,0);clearControl();control.offer(offer.build());signal();started=lastPicture=now();events.event("status","High Performance encrypted media offer ready");
     }
     /** Native TCP loop sends offers only after its encrypted record transition completes. */
     byte[] poll(){if(failed.get())throw new IllegalStateException("HP media failed");return control.poll();}
     private void receive(int channel){byte[] buffer=new byte[2049];try{while(running){DatagramPacket packet=new DatagramPacket(buffer,buffer.length);sockets[channel].receive(packet);
         if(!peer.equals(packet.getAddress())||packet.getLength()>2048)continue;
-        if(!queue.offer(new Datagram(channel,Arrays.copyOf(buffer,packet.getLength()),System.nanoTime()))){fail("High Performance receive queue exhausted; reconnect");return;}
+        if(!queue.offer(new Datagram(channel,Arrays.copyOf(buffer,packet.getLength()),System.nanoTime()))){fail("High Performance receive queue exhausted; reconnect");return;}signal();
     }}catch(Exception error){if(running)fail("High Performance UDP receive failed");}}
     private void pump(){
         try{while(running&&!failed.get()){
@@ -74,7 +76,10 @@ final class HighPerformance implements AutoCloseable {
                     }catch(HardwareFailure failure){hardwareRequested=false;hardwareBlocked=true;fallbackPending=true;closeHardware();decoderFormat=null;events.event("status","Experimental hardware decode failed; restarting HPSS with FFmpeg");newOffer();}
                 }else if(now()-started>8000)fail("High Performance negotiation timed out; select Standard to reconnect");
             }
-            Thread.sleep(2);
+            // Sleep longer when idle; packet arrival wakes the worker immediately.
+            if(queue.isEmpty())wake.tryAcquire(hardwareRequested?2:8,java.util.concurrent.TimeUnit.MILLISECONDS);
+            else if(answer==null)wake.tryAcquire(8,java.util.concurrent.TimeUnit.MILLISECONDS);
+            wake.drainPermits();
         }}catch(InterruptedException ignored){}catch(Throwable error){if(running)fail("High Performance media decode failed; select Standard to reconnect");}
         finally{synchronized(state){closeHardware();if(decoder!=0)NativeVideo.destroy(decoder);decoder=0;resetCrypto();if(offer!=null)offer.close();queue.clear();}}
     }
