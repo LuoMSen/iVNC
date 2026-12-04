@@ -36,6 +36,26 @@ final class PerformancePanel {
         dialog.setOnDismissListener(d->{dialog=null;report=null;});refresh();dialog.show();
     }
     private String metric(String key,String unit){String value=values.get(key);return value==null?"—":value+" "+unit;}
+    private String thermal(){
+        android.os.PowerManager power=activity.getSystemService(android.os.PowerManager.class);
+        if(power==null)return "—";
+        return switch(power.getCurrentThermalStatus()){
+            case 0 -> tr("None","正常");
+            case 1 -> tr("Light","轻度");
+            case 2 -> tr("Moderate","中度");
+            case 3 -> tr("Severe","严重");
+            case 4 -> tr("Critical","临界");
+            case 5 -> tr("Emergency","紧急");
+            case 6 -> tr("Shutdown","即将关机");
+            default -> "—";
+        };
+    }
+    private String battery(){
+        android.content.Intent i=activity.registerReceiver(null,new android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED));
+        if(i==null)return "—";
+        int t=i.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE,Integer.MIN_VALUE);
+        return t==Integer.MIN_VALUE?"—":String.format(Locale.ROOT,"%.1f °C",t/10.0);
+    }
     private void refresh(){
         if(report==null)return;
         if(sampledAt==0){report.setText(tr("Waiting for HPSS measurements. Standard VNC does not provide these metrics.","等待 HPSS 性能采样。普通 VNC 不提供这些指标。"));return;}
@@ -45,6 +65,8 @@ final class PerformancePanel {
             tr("Mean presentation call","平均提交调用")+"\n"+metric("hp_present_ms","ms")+"\n\n"+
             tr("Mean packet queue wait","平均队列等待")+"\n"+metric("hp_queue_wait_ms","ms")+"\n\n"+
             tr("Observed queue peak","观测队列峰值")+"\n"+metric("hp_queue_peak","")+"\n\n"+
+            tr("System thermal status","系统热状态")+"\n"+thermal()+"\n\n"+
+            tr("Battery temperature (not CPU)","电池温度（非 CPU）")+"\n"+battery()+"\n\n"+
             tr("Surface submissions are not physical display FPS. Decode calls include stripe conversion.","画面提交频率不等于屏幕实际帧率；解码调用包含条带转换。"));
     }
 }
