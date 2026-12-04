@@ -18,7 +18,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-class MacLinkHome(context: Context, private val action: (String) -> Unit, private val save: (Int, Int, Int, Boolean) -> Unit) {
+class MacLinkHome(context: Context, private val action: (String) -> Unit, private val save: (Int, Int, Int, Boolean, Boolean) -> Unit) {
     val view = ComposeView(context)
     private val zh = context.resources.configuration.locales[0].language == "zh"
     private fun tr(en: String, cn: String) = if (zh) cn else en
@@ -53,6 +53,7 @@ class MacLinkHome(context: Context, private val action: (String) -> Unit, privat
     private var draftH by mutableStateOf("1080")
     private var hz by mutableIntStateOf(60)
     private var hud by mutableStateOf(true)
+    private var retina by mutableStateOf(false)
     private var error by mutableStateOf(false)
     private val bg = Color(0xff101216)
     private val card = Color(0xff20242c)
@@ -77,7 +78,7 @@ class MacLinkHome(context: Context, private val action: (String) -> Unit, privat
         }
     }
     fun update(device: String, message: String, hasDevice: Boolean) { this.device=device; this.message=message; this.hasDevice=hasDevice }
-    fun openSettings(w: Int,h: Int,rate: Int,enabled: Boolean) { base(w,h);hz=rate;hud=enabled;error=false;editing=false;secret="";settings=true }
+    fun openSettings(w: Int,h: Int,rate: Int,enabled: Boolean,hiDpi:Boolean) { base(w,h);hz=rate;hud=enabled;retina=hiDpi;error=false;editing=false;secret="";settings=true }
     fun back(): Boolean { if(busy){action("cancel-connect");return true};if(editing){closeEditor();action("cancel-edit");return true};if(!settings)return false;settings=false;action("cancel-settings");return true }
     @Composable private fun Connecting(){
         Surface(shape=RoundedCornerShape(22.dp),color=card){
@@ -131,6 +132,8 @@ class MacLinkHome(context: Context, private val action: (String) -> Unit, privat
             Column(Modifier.fillMaxWidth().padding(24.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
                 Text(tr("Virtual display","虚拟显示器"),fontSize=20.sp)
                 Text(tr("Applies to next connection","下次连接生效"),color=muted)
+                Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("Retina / HiDPI 2×");Text(tr("Experimental request, not confirmed","实验性请求，尚未确认生效"),color=muted)};Switch(checked=retina,onCheckedChange={retina=it;error=false})}
+                if(retina){Text(tr("Logical size","逻辑尺寸")+" · "+(draftW.toIntOrNull()?.div(2)?:0)+" × "+(draftH.toIntOrNull()?.div(2)?:0));OutlinedButton(onClick={base(2880,1920)},modifier=Modifier.fillMaxWidth()){Text("1440 × 960 HiDPI")}}
                 Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                     listOf(1920 to 1080,1920 to 1280,2560 to 1600).forEachIndexed { i,p ->
                         FilterChip(selected=draftW==p.first.toString()&&draftH==p.second.toString(),onClick={base(p.first,p.second)},label={Text(listOf("16:9","3:2","16:10")[i])},modifier=Modifier.weight(1f))
@@ -143,7 +146,7 @@ class MacLinkHome(context: Context, private val action: (String) -> Unit, privat
                 if(padW>0&&padH>0) OutlinedButton(onClick={base(padW,padH)},modifier=Modifier.fillMaxWidth()){Text(tr("Pad screen","本机屏幕")+" · $padW × $padH")}
                 if(remoteW>0&&remoteH>0) OutlinedButton(onClick={base(remoteW,remoteH)},modifier=Modifier.fillMaxWidth()){Text(tr("Remote desktop","远程桌面")+" · $remoteW × $remoteH")}
                 OutlinedButton(onClick={val w=draftW.toIntOrNull();val h=draftH.toIntOrNull();if(w!=null&&h!=null&&w in 640..4096&&h in 480..4096&&w.toLong()*h<=8388608L)base(w,h) else error=true},modifier=Modifier.fillMaxWidth()){Text(tr("Use entered size as base","使用输入尺寸作为缩放基准"))}
-                Text(tr("Scale","缩放")+" · "+scale.toInt()+"%")
+                Text(tr("Pixel resolution scale","渲染像素缩放")+" · "+scale.toInt()+"%")
                 Slider(value=scale,onValueChange={scale=it;draftW=(kotlin.math.round(baseW*it/200f).toInt()*2).toString();draftH=(kotlin.math.round(baseH*it/200f).toInt()*2).toString();error=false},valueRange=50f..200f)
                 TextButton(onClick={base(1920,1080);hz=60}){Text(tr("Restore defaults","恢复默认"))}
                 Text(tr("Refresh rate","刷新率"),fontSize=20.sp)
@@ -162,8 +165,8 @@ class MacLinkHome(context: Context, private val action: (String) -> Unit, privat
         }
         Button(onClick={
             val w=draftW.toIntOrNull();val h=draftH.toIntOrNull()
-            if(w==null||h==null||w !in 640..4096||h !in 480..4096||w.toLong()*h>8388608L)error=true
-            else {settings=false;save(w,h,hz,hud)}
+            if(w==null||h==null||w !in 640..4096||h !in 480..4096||w.toLong()*h>8388608L||(retina&&(w%2!=0||h%2!=0||w>3840||h>2160)))error=true
+            else {settings=false;save(w,h,hz,hud,retina)}
         },modifier=Modifier.fillMaxWidth().heightIn(min=52.dp),shape=RoundedCornerShape(12.dp)){Text(tr("Save settings","保存设置"))}
     }
 }
