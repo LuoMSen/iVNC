@@ -94,10 +94,10 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
         if(performanceHud==null)return;
         boolean visible=hudEnabled&&connected&&screenReady;
         performanceHud.setVisibility(visible?View.VISIBLE:View.GONE);
-        if(visible)performanceHud.setText(performancePanel.hud(width,height,activeRequest,connection.profile()!=null&&connection.profile().highPerformance));
+        if(visible)performanceHud.setText(performancePanel.hud(width,height,activeRequest,getDisplay()==null?0:getDisplay().getRefreshRate(),connection.profile()!=null&&connection.profile().highPerformance));
     }
     private void performanceSettings(){
-        new AlertDialog.Builder(this).setTitle(tr("Display & performance","显示与性能")).setItems(new String[]{tr("Resolution & refresh rate","分辨率与刷新率"),tr("Decoder","解码器"),tr("Decoder capabilities","解码器能力"),hudEnabled?tr("Hide live HUD","关闭实时性能 HUD"):tr("Show live HUD","开启实时性能 HUD")},(d,i)->viewerAction(new String[]{"display-settings","decoder-settings","codec-capabilities","hud"}[i])).setNegativeButton(tr("Close","关闭"),null).show();
+        new AlertDialog.Builder(this).setTitle(tr("Display & performance","显示与性能")).setItems(new String[]{tr("Resolution & refresh rate","分辨率与刷新率"),hudEnabled?tr("Hide live HUD","关闭实时性能 HUD"):tr("Show live HUD","开启实时性能 HUD")},(d,i)->viewerAction(new String[]{"display-settings","hud"}[i])).setNegativeButton(tr("Close","关闭"),null).show();
     }
     private int width=1920,height=1080;
     private float cursorX=960,cursorY=540;
@@ -110,7 +110,6 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
         android.content.SharedPreferences displayPrefs=getSharedPreferences("maclink-display",0);
         try{HpOffer.displayRequest=new HpOffer.DisplayRequest(displayPrefs.getInt("width",1920),displayPrefs.getInt("height",1080),displayPrefs.getInt("hz",60));}
         catch(IllegalArgumentException invalid){HpOffer.displayRequest=new HpOffer.DisplayRequest(1920,1080,60);}
-        HighPerformance.experimentalHardware=getSharedPreferences("maclink-video",0).getBoolean("experimental-hardware",false);
         synthetic=(getApplicationInfo().flags&android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0&&getIntent().getBooleanExtra("ivnc.synthetic",false);
         saved=new SavedConnection(this,synthetic);
         connection=new NativeConnection(new NativeRfb.Events(){
@@ -295,20 +294,6 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
                         dialog.dismiss();android.widget.Toast.makeText(this,tr("Requested on next HPSS connection; Mac may negotiate another size","下次 HPSS 连接请求生效，Mac 可能协商其他尺寸"),android.widget.Toast.LENGTH_LONG).show();
                     }catch(IllegalArgumentException invalid){w.setError(tr("Invalid dimensions","分辨率超出允许范围"));}
                 }));dialog.show();break;
-            }
-            case "decoder-settings":{
-                new AlertDialog.Builder(this).setTitle(tr("HPSS decoder","HPSS 解码器"))
-                    .setSingleChoiceItems(new String[]{"FFmpeg",tr("MediaCodec (experimental)","MediaCodec（实验性）")},HighPerformance.experimentalHardware?1:0,(dialog,index)->{
-                        HighPerformance.experimentalHardware=index==1;
-                        HighPerformance.hardwareBlocked=false;
-                        getSharedPreferences("maclink-video",0).edit().putBoolean("experimental-hardware",index==1).apply();
-                        dialog.dismiss();android.widget.Toast.makeText(this,tr("Applies to the next HPSS connection","下次 HPSS 连接生效"),android.widget.Toast.LENGTH_LONG).show();
-                    }).setNegativeButton(tr("Cancel","取消"),null).show();break;
-            }
-            case "codec-capabilities":{
-                TextView report=new TextView(this);report.setTextIsSelectable(true);report.setPadding(dp(20),dp(16),dp(20),dp(16));report.setText(HevcCapabilities.report(width,height,zh()));
-                android.widget.ScrollView scroll=new android.widget.ScrollView(this);scroll.addView(report);
-                new AlertDialog.Builder(this).setTitle(tr("HEVC decoder capabilities","HEVC 解码器能力")).setView(scroll).setPositiveButton(tr("Close","关闭"),null).show();break;
             }
             case "hud":hudEnabled=!hudEnabled;getSharedPreferences("maclink-video",0).edit().putBoolean("live-hud",hudEnabled).apply();refreshHud();break;
             case "performance":if(performancePanel==null)performancePanel=new PerformancePanel(this);performancePanel.show();break;
