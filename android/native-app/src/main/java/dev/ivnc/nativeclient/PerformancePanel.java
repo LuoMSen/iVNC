@@ -39,7 +39,7 @@ final class PerformancePanel {
     private void refresh(){
         if(report==null)return;
         if(sampledAt==0){report.setText(tr("Waiting for HPSS measurements. Standard VNC does not provide these metrics.","等待 HPSS 性能采样。普通 VNC 不提供这些指标。"));return;}
-        report.setText(tr("Surface submissions","画面提交频率")+"\n"+metric("hp_post_fps","FPS")+"\n\n"+
+        report.setText(tr("Active backend","实际解码后端")+"\n"+metric("hp_backend","")+"\n\n"+tr("Surface submissions","画面提交频率")+"\n"+metric("hp_post_fps","FPS")+"\n\n"+
             tr("Received / decoded stripes","接收 / 解码条带")+"\n"+metric("hp_stripes_s","/s")+" / "+metric("hp_decoded_stripes_s","/s")+"\n\n"+
             tr("Mean decode call","平均解码调用")+"\n"+metric("hp_decode_ms","ms")+"\n\n"+
             tr("Mean presentation call","平均提交调用")+"\n"+metric("hp_present_ms","ms")+"\n\n"+
