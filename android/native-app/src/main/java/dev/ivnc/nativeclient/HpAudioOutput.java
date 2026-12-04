@@ -27,12 +27,12 @@ final class HpAudioOutput implements AutoCloseable {
     long drops(){return drops.get();}
     private volatile long writtenBytes;
     private volatile int underruns;
-    private volatile long starvationPolls;
+    private volatile long starvationPolls,stallRecoveries;
     private volatile int bufferMs;
     private volatile int queuedMs,devicePendingMs;
     private volatile long playedFrames;
     boolean alive(){return running;}
-    String metrics(){return " hp_audio_written_bytes="+writtenBytes+" hp_audio_pcm_drops="+drops.get()+" hp_audio_starvation_polls="+starvationPolls+" hp_audio_underruns="+underruns+" hp_audio_buffer_ms="+bufferMs+" hp_audio_pcm_queue_ms="+queuedMs+" hp_audio_played_frames="+playedFrames+" hp_audio_device_pending_ms="+devicePendingMs+" hp_audio_output_alive="+(running?1:0);}
+    String metrics(){return " hp_audio_written_bytes="+writtenBytes+" hp_audio_pcm_drops="+drops.get()+" hp_audio_sink_stalls="+stallRecoveries+" hp_audio_starvation_polls="+starvationPolls+" hp_audio_underruns="+underruns+" hp_audio_buffer_ms="+bufferMs+" hp_audio_pcm_queue_ms="+queuedMs+" hp_audio_played_frames="+playedFrames+" hp_audio_device_pending_ms="+devicePendingMs+" hp_audio_output_alive="+(running?1:0);}
     boolean offer(byte[] pcm){
         if(!running||pcm==null||pcm.length==0||pcm.length%(channels*2)!=0||pcm.length>rate*channels*2/10)return false;
         synchronized(queueLock){if(!running)return false;byte[] copy=pcm.clone();if(!queue.offer(copy)){if(queue.poll()!=null)drops.incrementAndGet();return queue.offer(copy);}return true;}
@@ -56,10 +56,13 @@ final class HpAudioOutput implements AutoCloseable {
             track.play();
             int previousUnderruns=track.getUnderrunCount();long lastGrow=0,lastUnderrun=android.os.SystemClock.elapsedRealtime(),lastShrink=lastUnderrun;
             long previousHead=0,headWrap=0;boolean growPending=false;
+            long lastHeadAdvance=android.os.SystemClock.elapsedRealtime();
             while(running){
-                long head=track.getPlaybackHeadPosition()&0xffffffffL;if(head<previousHead&&previousHead-head>0x80000000L)headWrap+=0x100000000L;previousHead=head;playedFrames=headWrap+head;devicePendingMs=(int)Math.min(Integer.MAX_VALUE,Math.max(0,writtenBytes/frameBytes-playedFrames)*1000/rate);
+                long head=track.getPlaybackHeadPosition()&0xffffffffL;if(head<previousHead&&previousHead-head>0x80000000L)headWrap+=0x100000000L;if(head!=previousHead)lastHeadAdvance=android.os.SystemClock.elapsedRealtime();previousHead=head;playedFrames=headWrap+head;devicePendingMs=(int)Math.min(Integer.MAX_VALUE,Math.max(0,writtenBytes/frameBytes-playedFrames)*1000/rate);
                 track.setVolume(muted?0f:volume);underruns=track.getUnderrunCount();
                 long now=android.os.SystemClock.elapsedRealtime();
+                // A queued device buffer with a frozen playback head indicates a stalled sink.
+                if(devicePendingMs>=40&&now-lastHeadAdvance>=3000){stallRecoveries++;return;}
                 if(underruns>previousUnderruns)growPending=true;
                 if(buffers.adaptive()&&growPending&&now-lastGrow>=1000){int grown=track.setBufferSizeInFrames(Math.min(track.getBufferCapacityInFrames(),track.getBufferSizeInFrames()+rate*20/1000));if(grown>0)bufferMs=grown*1000/rate;lastGrow=now;growPending=false;}
                 if(underruns>previousUnderruns)lastUnderrun=now;
