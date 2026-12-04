@@ -126,6 +126,11 @@ int VideoDecoder::paint(int stripe) {
     decodedWidth_=frame_->width; decodedHeight_=frame_->height;
     std::fill(changedRows_.begin()+y,changedRows_.begin()+std::min(height_,y+frame_->height),true);
     seen_[stripe] = true;
+    if(gpuCapture_&&!gpuMailbox_.publish(stripe,frame_)){
+        gpuCaptureFailed_.store(true);
+        gpuCapture_=false;
+        gpuMailbox_.clear();
+    }
     dirty_ = true;
     return 0;
 }
