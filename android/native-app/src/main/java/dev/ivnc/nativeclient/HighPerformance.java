@@ -23,6 +23,23 @@ final class HighPerformance implements AutoCloseable {
     private void signal(){if(wake.availablePermits()==0)wake.release();}
     private final Object state=new Object();private HpOffer offer;private HpOffer.Answer answer;private HpSrtp[] incoming,outgoing;private HpVideo assembler;private long decoder;
     private boolean firstPost=true;
+    private static final java.util.concurrent.atomic.AtomicReference<HighPerformance> active=new java.util.concurrent.atomic.AtomicReference<>();
+    private final java.util.concurrent.atomic.AtomicReference<SnapshotCallback> snapshotRequest=new java.util.concurrent.atomic.AtomicReference<>();
+    interface SnapshotCallback { void complete(byte[] rgba,int width,int height); }
+    static boolean requestSnapshot(SnapshotCallback callback){
+        HighPerformance session=active.get();
+        if(session==null||!session.running||session.failed.get())return false;
+        if(!session.snapshotRequest.compareAndSet(null,callback))return false;
+        if(!session.running||session.failed.get()){session.snapshotRequest.compareAndSet(callback,null);return false;}
+        session.signal();return true;
+    }
+    private void capture(){
+        SnapshotCallback callback=snapshotRequest.getAndSet(null);
+        if(callback==null)return;
+        byte[] rgba=null;int w=0,h=0;
+        try{if(decoder!=0&&answer!=null){rgba=NativeVideo.snapshot(decoder);w=answer.width();h=answer.height();}}catch(OutOfMemoryError ignored){}
+        callback.complete(rgba,w,h);
+    }
     private final java.util.HashSet<Integer> receivedFrames=new java.util.HashSet<>();
     private long sampleAt=now(),samplePosts,samplePictures,sampleDecoded,decodeNs,presentNs,presentCalls,decodeCalls,queueWaitNs,queueSamples,queuePeak;
     private long started=now(),lastPicture=started,lastPacket=started,lastPost,lastRate,lastReport,posts,packets,pictures,authFailures;
@@ -32,7 +49,7 @@ final class HighPerformance implements AutoCloseable {
         if(!NativeVideo.AVAILABLE)throw new IllegalStateException("HP decoder unavailable");
         try{for(int channel=0;channel<2;channel++){sockets[channel]=new DatagramSocket(null);sockets[channel].setReceiveBufferSize(4*1024*1024);sockets[channel].bind(new InetSocketAddress(5900+channel));}}
         catch(Exception error){for(DatagramSocket socket:sockets)if(socket!=null)socket.close();throw error;}
-        worker=new Thread(this::pump,"ivnc-hp-media");worker.start();
+        worker=new Thread(this::pump,"ivnc-hp-media");active.set(this);worker.start();
         for(int i=0;i<2;i++){final int channel=i;new Thread(()->receive(channel),"ivnc-hp-udp-"+i).start();}
         events.event("status","High Performance UDP channels ready");
     }
@@ -62,7 +79,7 @@ final class HighPerformance implements AutoCloseable {
             synchronized(state){Datagram packet=answer==null?null:queue.poll();
                 if(answer!=null){ensureDecoder();int count=0;while(packet!=null){accept(packet);if(++count>=64)break;packet=queue.poll();}
                     long time=now();assembler.tick(time);if(time-lastPost>=8){long begin=System.nanoTime();int rendered=NativeVideo.present(decoder);presentNs+=System.nanoTime()-begin;presentCalls++;lastPost=time;if(rendered<0)throw new IllegalStateException("HP presentation");if((rendered&0x10000)!=0){posts++;if(firstPost||posts%30==0){firstPost=false;events.event("frames",Long.toString(posts));}}}
-                    feedback(time);
+                    feedback(time);capture();
                     if(time-lastPicture>3000){newOffer();events.event("status","High Performance stalled; restarting media");}
                 }else if(now()-started>8000)fail("High Performance negotiation timed out; select Standard to reconnect");
             }
@@ -71,7 +88,7 @@ final class HighPerformance implements AutoCloseable {
             else if(answer==null)wake.tryAcquire(8,java.util.concurrent.TimeUnit.MILLISECONDS);
             wake.drainPermits();
         }}catch(InterruptedException ignored){}catch(Throwable error){if(running)fail("High Performance media decode failed; select Standard to reconnect");}
-        finally{synchronized(state){if(decoder!=0)NativeVideo.destroy(decoder);decoder=0;resetCrypto();if(offer!=null)offer.close();queue.clear();}}
+        finally{active.compareAndSet(this,null);SnapshotCallback pending=snapshotRequest.getAndSet(null);if(pending!=null)pending.complete(null,0,0);synchronized(state){if(decoder!=0)NativeVideo.destroy(decoder);decoder=0;resetCrypto();if(offer!=null)offer.close();queue.clear();}}
     }
     private HpOffer.Answer decoderFormat;
     private void ensureDecoder(){if(answer==decoderFormat)return;if(decoder!=0)NativeVideo.destroy(decoder);decoder=NativeVideo.create(answer.width(),answer.height(),answer.stripes());if(decoder==0)throw new IllegalStateException("HP decoder allocation");NativeVideo.surface(decoder,surface);firstPost=true;decoderFormat=answer;}
@@ -101,5 +118,5 @@ final class HighPerformance implements AutoCloseable {
     private void clearControl(){byte[] bytes;while((bytes=control.poll())!=null)Arrays.fill(bytes,(byte)0);}
     private void resetCrypto(){if(incoming!=null)for(HpSrtp context:incoming)if(context!=null)context.close();if(outgoing!=null)for(HpSrtp context:outgoing)if(context!=null)context.close();incoming=outgoing=null;}
     private void fail(String message){if(failed.compareAndSet(false,true))events.event("error",message);}
-    @Override public void close(){running=false;for(DatagramSocket socket:sockets)socket.close();worker.interrupt();try{worker.join(5000);}catch(InterruptedException ignored){}clearControl();}
+    @Override public void close(){running=false;active.compareAndSet(this,null);for(DatagramSocket socket:sockets)socket.close();worker.interrupt();try{worker.join(5000);}catch(InterruptedException ignored){}clearControl();}
 }
