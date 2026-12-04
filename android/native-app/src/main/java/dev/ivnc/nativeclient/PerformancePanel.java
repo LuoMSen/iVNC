@@ -1,0 +1,50 @@
+package dev.ivnc.nativeclient;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.ScrollView;
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
+
+/** Displays local media measurements, never connection credentials. Main thread only. */
+final class PerformancePanel {
+    private final Activity activity;
+    private final Map<String,String> values=new HashMap<>();
+    private AlertDialog dialog;
+    private TextView report;
+    private long sampledAt;
+    PerformancePanel(Activity activity){this.activity=activity;}
+    private String tr(String en,String zh){return activity.getResources().getConfiguration().getLocales().get(0).getLanguage().equals("zh")?zh:en;}
+    void update(String metrics){
+        if(!metrics.startsWith("hp_post_fps="))return;
+        values.clear();
+        for(String item:metrics.split(" ")){int eq=item.indexOf('=');if(eq>0)values.put(item.substring(0,eq),item.substring(eq+1));}
+        sampledAt=android.os.SystemClock.elapsedRealtime();refresh();
+    }
+    void reset(){values.clear();sampledAt=0;refresh();}
+    boolean showing(){return dialog!=null&&dialog.isShowing();}
+    void close(){if(dialog!=null)dialog.dismiss();}
+    void show(){
+        if(showing())return;
+        report=new TextView(activity);report.setTextSize(16);report.setTextIsSelectable(true);
+        int pad=Math.round(24*activity.getResources().getDisplayMetrics().density);report.setPadding(pad,pad,pad,pad);
+        ScrollView scroll=new ScrollView(activity);scroll.addView(report);
+        dialog=new AlertDialog.Builder(activity).setTitle(tr("HPSS performance","HPSS 性能监控")).setView(scroll).setPositiveButton(tr("Close","关闭"),null).create();
+        dialog.setOnDismissListener(d->{dialog=null;report=null;});refresh();dialog.show();
+    }
+    private String metric(String key,String unit){String value=values.get(key);return value==null?"—":value+" "+unit;}
+    private void refresh(){
+        if(report==null)return;
+        if(sampledAt==0){report.setText(tr("Waiting for HPSS measurements. Standard VNC does not provide these metrics.","等待 HPSS 性能采样。普通 VNC 不提供这些指标。"));return;}
+        report.setText(tr("Surface submissions","画面提交频率")+"\n"+metric("hp_post_fps","FPS")+"\n\n"+
+            tr("Received / decoded stripes","接收 / 解码条带")+"\n"+metric("hp_stripes_s","/s")+" / "+metric("hp_decoded_stripes_s","/s")+"\n\n"+
+            tr("Mean decode call","平均解码调用")+"\n"+metric("hp_decode_ms","ms")+"\n\n"+
+            tr("Mean presentation call","平均提交调用")+"\n"+metric("hp_present_ms","ms")+"\n\n"+
+            tr("Mean packet queue wait","平均队列等待")+"\n"+metric("hp_queue_wait_ms","ms")+"\n\n"+
+            tr("Observed queue peak","观测队列峰值")+"\n"+metric("hp_queue_peak","")+"\n\n"+
+            tr("Surface submissions are not physical display FPS. Decode calls include stripe conversion.","画面提交频率不等于屏幕实际帧率；解码调用包含条带转换。"));
+    }
+}
