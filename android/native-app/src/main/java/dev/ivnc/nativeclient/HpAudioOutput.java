@@ -27,9 +27,10 @@ final class HpAudioOutput implements AutoCloseable {
     private volatile long writtenBytes;
     private volatile int underruns;
     private volatile int bufferMs;
-    private volatile int queuedMs;
+    private volatile int queuedMs,devicePendingMs;
+    private volatile long playedFrames;
     boolean alive(){return running;}
-    String metrics(){return " hp_audio_written_bytes="+writtenBytes+" hp_audio_pcm_drops="+drops.get()+" hp_audio_underruns="+underruns+" hp_audio_buffer_ms="+bufferMs+" hp_audio_pcm_queue_ms="+queuedMs+" hp_audio_output_alive="+(running?1:0);}
+    String metrics(){return " hp_audio_written_bytes="+writtenBytes+" hp_audio_pcm_drops="+drops.get()+" hp_audio_underruns="+underruns+" hp_audio_buffer_ms="+bufferMs+" hp_audio_pcm_queue_ms="+queuedMs+" hp_audio_played_frames="+playedFrames+" hp_audio_device_pending_ms="+devicePendingMs+" hp_audio_output_alive="+(running?1:0);}
     boolean offer(byte[] pcm){
         if(!running||pcm==null||pcm.length==0||pcm.length%(channels*2)!=0||pcm.length>rate*channels*2/10)return false;
         byte[] copy=pcm.clone();if(!queue.offer(copy)){queue.poll();drops.incrementAndGet();return queue.offer(copy);}return true;
@@ -52,18 +53,21 @@ final class HpAudioOutput implements AutoCloseable {
             if(android.os.Build.VERSION.SDK_INT>=31)track.setStartThresholdInFrames(Math.max(1,Math.min(track.getBufferSizeInFrames(),rate*(buffers.audioMs()>=1000?100:buffers.audioMs()>=500?60:40)/1000)));
             track.play();
             int previousUnderruns=track.getUnderrunCount();long lastGrow=0,lastUnderrun=android.os.SystemClock.elapsedRealtime(),lastShrink=lastUnderrun;
+            long previousHead=0,headWrap=0;boolean growPending=false;
             while(running){
+                long head=track.getPlaybackHeadPosition()&0xffffffffL;if(head<previousHead&&previousHead-head>0x80000000L)headWrap+=0x100000000L;previousHead=head;playedFrames=headWrap+head;devicePendingMs=(int)Math.min(Integer.MAX_VALUE,Math.max(0,writtenBytes/frameBytes-playedFrames)*1000/rate);
                 track.setVolume(muted?0f:volume);underruns=track.getUnderrunCount();
                 long now=android.os.SystemClock.elapsedRealtime();
-                if(buffers.adaptive()&&underruns>previousUnderruns&&now-lastGrow>=1000){int grown=track.setBufferSizeInFrames(Math.min(track.getBufferCapacityInFrames(),track.getBufferSizeInFrames()+rate*20/1000));if(grown>0)bufferMs=grown*1000/rate;lastGrow=now;}
+                if(underruns>previousUnderruns)growPending=true;
+                if(buffers.adaptive()&&growPending&&now-lastGrow>=1000){int grown=track.setBufferSizeInFrames(Math.min(track.getBufferCapacityInFrames(),track.getBufferSizeInFrames()+rate*20/1000));if(grown>0)bufferMs=grown*1000/rate;lastGrow=now;growPending=false;}
                 if(underruns>previousUnderruns)lastUnderrun=now;
                 if(buffers.adaptive()&&now-lastUnderrun>=30000&&now-lastShrink>=10000&&track.getBufferSizeInFrames()>targetFrames){int reduced=track.setBufferSizeInFrames(Math.max(targetFrames,track.getBufferSizeInFrames()-rate*20/1000));if(reduced>0)bufferMs=reduced*1000/rate;lastShrink=now;}
                 previousUnderruns=underruns;long queued=0;for(byte[] block:queue)queued+=block.length;queuedMs=(int)(queued*1000/(rate*frameBytes));
                 byte[] pcm=queue.poll(50,TimeUnit.MILLISECONDS);if(pcm==null)continue;
-                int at=0;
+                int at=0;long lastProgress=android.os.SystemClock.elapsedRealtime();
                 while(running&&at<pcm.length){
                     int n=track.write(pcm,at,pcm.length-at,AudioTrack.WRITE_NON_BLOCKING);
-                    if(n<0)return;if(n==0)Thread.sleep(2);else {at+=n;writtenBytes+=n;}
+                    if(n<0)return;if(n==0){if(android.os.SystemClock.elapsedRealtime()-lastProgress>2000)return;Thread.sleep(2);}else {at+=n;writtenBytes+=n;lastProgress=android.os.SystemClock.elapsedRealtime();}
                 }
             }
         }catch(InterruptedException ignored){}catch(RuntimeException ignored){}
