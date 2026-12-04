@@ -1,6 +1,8 @@
 package dev.ivnc.nativeclient
 
 import androidx.activity.ComponentActivity
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
 import androidx.activity.ComponentDialog
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -18,6 +20,7 @@ import java.util.function.BiConsumer
 
 object MacLinkDeviceList {
     @JvmStatic fun show(activity:ComponentActivity, labels:Array<String>, action:BiConsumer<Int,Int>){
+        if(activity.isFinishing||activity.isDestroyed)return
         val zh=activity.resources.configuration.locales[0].language=="zh"
         fun tr(en:String,cn:String)=if(zh)cn else en
         val dialog=ComponentDialog(activity)
@@ -51,7 +54,10 @@ object MacLinkDeviceList {
                 }
             }
         }
+        val observer=object:DefaultLifecycleObserver{override fun onDestroy(owner:LifecycleOwner){dialog.dismiss()}}
+        activity.lifecycle.addObserver(observer)
+        dialog.setOnDismissListener{activity.lifecycle.removeObserver(observer)}
         dialog.setContentView(view);dialog.window?.setBackgroundDrawableResource(android.R.color.transparent);dialog.show()
-        dialog.window?.setLayout(minOf((520*activity.resources.displayMetrics.density).toInt(),activity.resources.displayMetrics.widthPixels-(32*activity.resources.displayMetrics.density).toInt()),-2)
+        dialog.window?.setLayout(minOf((520*activity.resources.displayMetrics.density).toInt(),(activity.resources.displayMetrics.widthPixels-(32*activity.resources.displayMetrics.density).toInt()).coerceAtLeast(1)),-2)
     }
 }
