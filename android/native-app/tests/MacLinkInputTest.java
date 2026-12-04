@@ -22,6 +22,17 @@ public final class MacLinkInputTest {
         near(v.imageHeight(),600);near(v.imageWidth(),1066.6667f);near(v.remoteX(v.x(960)),960);
         v.resize(600,800,1920,1080);near(v.imageHeight(),800);
         v.reset();near(v.imageWidth(),600);near(v.zoom(),1);
+        // Retina backing pixels remain the viewport coordinate space.
+        v.reset();v.resize(2880,1920,2880,1920);
+        near(v.scale(),1);near(v.remoteX(2879),2879);near(v.remoteY(1919),1919);
+        v.resize(1440,960,2880,1920);
+        near(v.scale(),.5f);near(v.remoteX(720),1440);near(v.remoteY(480),960);
+        near(v.remoteX(1439.5f),2879);near(v.remoteY(959.5f),1919);
+        v.zoomBy(2,720,480);near(v.remoteX(720),1440);near(v.remoteY(480),960);
+        v.panBy(100,-80);near(v.remoteX(v.x(1400)),1400);near(v.remoteY(v.y(900)),900);
+        v.reset();v.resize(1920,1080,2880,1920);
+        if(v.contains(0,540))throw new AssertionError("Retina letterbox");
+        near(v.remoteX(v.x(1440)),1440);near(v.remoteY(v.y(960)),960);
         System.out.println("PASS: MacLink pointer gain, acceleration, fill, resize and coordinate mapping");
     }
 }
