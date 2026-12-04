@@ -27,11 +27,12 @@ final class HpAudioOutput implements AutoCloseable {
     long drops(){return drops.get();}
     private volatile long writtenBytes;
     private volatile int underruns;
+    private volatile long starvationPolls;
     private volatile int bufferMs;
     private volatile int queuedMs,devicePendingMs;
     private volatile long playedFrames;
     boolean alive(){return running;}
-    String metrics(){return " hp_audio_written_bytes="+writtenBytes+" hp_audio_pcm_drops="+drops.get()+" hp_audio_underruns="+underruns+" hp_audio_buffer_ms="+bufferMs+" hp_audio_pcm_queue_ms="+queuedMs+" hp_audio_played_frames="+playedFrames+" hp_audio_device_pending_ms="+devicePendingMs+" hp_audio_output_alive="+(running?1:0);}
+    String metrics(){return " hp_audio_written_bytes="+writtenBytes+" hp_audio_pcm_drops="+drops.get()+" hp_audio_starvation_polls="+starvationPolls+" hp_audio_underruns="+underruns+" hp_audio_buffer_ms="+bufferMs+" hp_audio_pcm_queue_ms="+queuedMs+" hp_audio_played_frames="+playedFrames+" hp_audio_device_pending_ms="+devicePendingMs+" hp_audio_output_alive="+(running?1:0);}
     boolean offer(byte[] pcm){
         if(!running||pcm==null||pcm.length==0||pcm.length%(channels*2)!=0||pcm.length>rate*channels*2/10)return false;
         synchronized(queueLock){if(!running)return false;byte[] copy=pcm.clone();if(!queue.offer(copy)){if(queue.poll()!=null)drops.incrementAndGet();return queue.offer(copy);}return true;}
@@ -64,7 +65,7 @@ final class HpAudioOutput implements AutoCloseable {
                 if(underruns>previousUnderruns)lastUnderrun=now;
                 if(buffers.adaptive()&&now-lastUnderrun>=30000&&now-lastShrink>=10000&&track.getBufferSizeInFrames()>targetFrames){int reduced=track.setBufferSizeInFrames(Math.max(targetFrames,track.getBufferSizeInFrames()-rate*20/1000));if(reduced>0)bufferMs=reduced*1000/rate;lastShrink=now;}
                 previousUnderruns=underruns;long queued=0;for(byte[] block:queue)queued+=block.length;queuedMs=(int)(queued*1000/(rate*frameBytes));
-                byte[] pcm=queue.poll(50,TimeUnit.MILLISECONDS);if(pcm==null)continue;
+                byte[] pcm=queue.poll(50,TimeUnit.MILLISECONDS);if(pcm==null){if(writtenBytes>0&&devicePendingMs<=10)starvationPolls++;continue;}
                 int at=0;long lastProgress=android.os.SystemClock.elapsedRealtime();
                 while(running&&at<pcm.length){
                     int n=track.write(pcm,at,pcm.length-at,AudioTrack.WRITE_NON_BLOCKING);
