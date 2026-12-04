@@ -46,3 +46,13 @@ extern "C" JNIEXPORT void JNICALL
 Java_dev_ivnc_nativeclient_NativeVideo_destroy(JNIEnv*, jclass, jlong handle) {
     delete reinterpret_cast<VideoDecoder*>(handle);
 }
+
+extern "C" JNIEXPORT jintArray JNICALL
+Java_dev_ivnc_nativeclient_NativeVideo_dimensions(JNIEnv* env,jclass,jlong handle){
+    auto* decoder=reinterpret_cast<VideoDecoder*>(handle);
+    if(!decoder)return nullptr;
+    int values[6]={};decoder->dimensions(values);
+    jintArray result=env->NewIntArray(6);
+    if(result)env->SetIntArrayRegion(result,0,6,values);
+    return result;
+}
