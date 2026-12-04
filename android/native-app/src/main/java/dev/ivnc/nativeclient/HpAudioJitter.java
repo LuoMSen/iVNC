@@ -10,7 +10,7 @@ final class HpAudioJitter {
         highest=Math.max(highest,index);
         if(next<0)next=index;
         if(packets.putIfAbsent(index,data)!=null){late++;return;}
-        while(packets.size()>8){packets.pollFirstEntry();overflow++;}
+        while(packets.size()>8){long removed=packets.pollFirstEntry().getKey();overflow++;if(removed>=next){skipped+=removed-next+1;next=removed+1;waiting=-1;}}
     }
     synchronized byte[] poll(long now){
         byte[] data=packets.remove(next);
