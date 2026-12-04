@@ -51,7 +51,7 @@ VideoDecoder::~VideoDecoder() {
 
 void VideoDecoder::setWindow(ANativeWindow* window) {
     gpu_.close();gpuActive_=false;
-    gpuMailbox_.clear();
+    gpuMailbox_.clear();gpuBatch_={};gpuReseed_=true;
     ANativeWindow* previous = window_;
     window_ = window; // Incoming reference is owned even when the address is unchanged.
     if (previous) ANativeWindow_release(previous);
@@ -154,7 +154,8 @@ int VideoDecoder::preparePresentation() {
     // Keep the GPU batch aligned with the prepared CPU mosaic. If a prior post
     // failed, reseed rather than losing its pending dirty stripes.
     if(prepared_)gpuReseed_=true;
-    gpuBatch_=gpuMailbox_.take();
+    if(gpuDisabled_.load()){gpuMailbox_.clear();gpuBatch_={};}
+    else gpuBatch_=gpuMailbox_.take();
 #endif
     prepared_=true;
     dirty_=false;
@@ -184,7 +185,7 @@ int VideoDecoder::postPrepared() {
             if(ok)ok=gpu_.presentDesktop();
         }
         if(ok)ok=gpu_.detach();
-        if(ok){gpuActive_=true;gpuReseed_=false;prepared_=false;surfaceWidth_=width_;surfaceHeight_=height_;return 0x10000;}
+        if(ok){gpuBatch_={};gpuActive_=true;gpuReseed_=false;prepared_=false;surfaceWidth_=width_;surfaceHeight_=height_;return 0x10000;}
         gpu_.close();gpuActive_=false;gpuDisabled_=true;
         gpuMailbox_.clear();gpuBatch_={};
         surfaceWidth_=0;surfaceHeight_=0;
