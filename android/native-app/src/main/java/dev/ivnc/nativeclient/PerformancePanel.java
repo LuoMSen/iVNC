@@ -24,11 +24,13 @@ final class PerformancePanel {
         for(String item:metrics.split(" ")){int eq=item.indexOf('=');if(eq>0)values.put(item.substring(0,eq),item.substring(eq+1));}
         sampledAt=android.os.SystemClock.elapsedRealtime();refresh();
     }
-    String hud(int width,int height,HpOffer.DisplayRequest request,boolean hp){
+    String hud(int width,int height,HpOffer.DisplayRequest request,float panelHz,boolean hp){
         if(!hp)return "VNC · "+width+" × "+height+"\n"+tr("HPSS metrics unavailable","无 HPSS 性能指标");
-        String backend=values.getOrDefault("hp_backend","—");
+        String backend="FFmpeg";
         return "HPSS · "+backend+"\n"+tr("Desktop","桌面")+"  "+width+" × "+height+
             "\n"+tr("Requested","请求刷新率")+"  "+(request==null?"—":request.hz()+" Hz")+
+            "\n"+tr("Pad display","平板屏幕")+"  "+(panelHz>0?String.format(Locale.ROOT,"%.1f Hz",panelHz):"—")+
+            "\n"+tr("Received frames","接收帧率")+"  "+metric("hp_rx_fps","FPS")+
             "\n"+tr("Surface posts","画面提交")+"  "+metric("hp_post_fps","FPS")+
             "\n"+tr("Decode call","解码调用")+"  "+metric("hp_decode_ms","ms")+
             "\n"+tr("Queue wait","队列等待")+"  "+metric("hp_queue_wait_ms","ms")+
