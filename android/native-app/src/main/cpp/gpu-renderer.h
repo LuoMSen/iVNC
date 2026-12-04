@@ -2,6 +2,7 @@
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <cstdint>
+#include <cstddef>
 #include <GLES3/gl3.h>
 #include <android/native_window.h>
 
@@ -115,6 +116,19 @@ void main(){
         glBindFramebuffer(GL_FRAMEBUFFER,0);glBindTexture(GL_TEXTURE_2D,0);
         if(!ok||glGetError()!=GL_NO_ERROR){glDeleteFramebuffers(1,&fbo_);glDeleteTextures(1,&desktop_);fbo_=desktop_=0;return false;}
         desktopW_=w;desktopH_=h;return true;
+    }
+    // Rebuild the persistent texture from the CPU mosaic after a Surface change.
+    bool seedDesktop(const uint8_t* rgba,int w,int h){
+        if(!rgba||!allocateDesktop(w,h))return false;
+        glBindTexture(GL_TEXTURE_2D,desktop_);
+        glPixelStorei(GL_UNPACK_ALIGNMENT,1);
+        glPixelStorei(GL_UNPACK_ROW_LENGTH,0);
+        // CPU rows are top-down; the FBO uses bottom-up coordinates.
+        for(int row=0;row<h;row++)
+            glTexSubImage2D(GL_TEXTURE_2D,0,0,h-1-row,w,1,GL_RGBA,GL_UNSIGNED_BYTE,rgba+size_t(row)*w*4);
+        glPixelStorei(GL_UNPACK_ALIGNMENT,4);
+        glBindTexture(GL_TEXTURE_2D,0);
+        return glGetError()==GL_NO_ERROR;
     }
     bool composeStripe(int top,int rows,bool bt709,bool fullRange){
         if(!fbo_||top<0||rows<1||top>=desktopH_||width_!=desktopW_||rows!=height_)return false;
