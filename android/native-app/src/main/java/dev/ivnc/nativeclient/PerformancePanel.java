@@ -43,6 +43,15 @@ final class PerformancePanel {
         dialog=new MacLinkPerformance(activity);refresh();
     }
     private String metric(String key,String unit){String value=sampledAt==0||android.os.SystemClock.elapsedRealtime()-sampledAt>3000?null:values.get(key);return value==null?"—":value+(unit.isEmpty()?"":" "+unit);}
+    private String localAudioBacklog(){
+        if(!"1".equals(metric("hp_audio_output_alive","")))return "—";
+        try{
+            double ingress=Double.parseDouble(metric("hp_audio_net_wait_ms",""));
+            double pcm=Double.parseDouble(metric("hp_audio_pcm_queue_ms",""));
+            double device=Double.parseDouble(metric("hp_audio_device_pending_ms",""));
+            return String.format(Locale.ROOT,"%.1f ms",ingress+pcm+device);
+        }catch(NumberFormatException e){return "—";}
+    }
     private String geometry(String key){String w=metric(key+"_w",""),h=metric(key+"_h","");return w.equals("0")||h.equals("0")||w.equals("—")||h.equals("—")?"—":w+" × "+h;}
     private String thermal(){
         android.os.PowerManager power=activity.getSystemService(android.os.PowerManager.class);
@@ -85,6 +94,9 @@ final class PerformancePanel {
             tr("Video catch-up / backlog recoveries","视频追帧状态 / 积压恢复次数")+"\n"+metric("hp_video_catchup","")+" / "+metric("hp_video_backlog_recoveries","")+"\n\n"+
             tr("Audio submitted / decoded units","音频输入 / 输出单元")+"\n"+metric("hp_audio_submitted","")+" / "+metric("hp_audio_decoded","")+"\n\n"+
             tr("Audio device pending / RTP clock","音频设备待播放 / RTP 时钟")+"\n"+metric("hp_audio_device_pending_ms","ms")+" / "+metric("hp_audio_clock_hz","Hz")+"\n\n"+
+            tr("Local audio backlog estimate","本地音频积压估算")+"\n"+localAudioBacklog()+"\n\n"+
+            tr("Audio silence compensation","音频静音补偿累计")+"\n"+metric("hp_audio_concealed_ms","ms")+"\n\n"+
+            tr("A/V sync offset unavailable without a shared sender clock","缺少共同发送时钟，暂无法测量音画同步偏差")+"\n\n"+
             tr("Audio buffer / PCM queue","音频缓冲 / PCM 排队")+"\n"+metric("hp_audio_buffer_ms","ms")+" / "+metric("hp_audio_pcm_queue_ms","ms")+"\n\n"+
             tr("Video ingress drops","视频接收队列丢包")+"\n"+metric("hp_queue_drops","")+"\n\n"+
             tr("Audio decoder starts","音频解码器启动次数")+"\n"+metric("hp_audio_attempts","")+"\n\n"+
