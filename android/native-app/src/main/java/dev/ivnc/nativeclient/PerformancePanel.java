@@ -42,7 +42,7 @@ final class PerformancePanel {
         if(showing())return;
         dialog=new MacLinkPerformance(activity);refresh();
     }
-    private String metric(String key,String unit){String value=sampledAt==0||android.os.SystemClock.elapsedRealtime()-sampledAt>3000?null:values.get(key);return value==null?"—":value+(unit.isEmpty()?"":" "+unit);}
+    private String metric(String key,String unit){String value=sampledAt==0||android.os.SystemClock.elapsedRealtime()-sampledAt>3000?null:values.get(key);return value==null||value.equals("na")?"—":value+(unit.isEmpty()?"":" "+unit);}
     private String localAudioBacklog(){
         if(!"1".equals(metric("hp_audio_output_alive","")))return "—";
         try{
@@ -94,6 +94,7 @@ final class PerformancePanel {
             tr("Video catch-up / backlog recoveries","视频追帧状态 / 积压恢复次数")+"\n"+metric("hp_video_catchup","")+" / "+metric("hp_video_backlog_recoveries","")+"\n\n"+
             tr("Audio submitted / decoded units","音频输入 / 输出单元")+"\n"+metric("hp_audio_submitted","")+" / "+metric("hp_audio_decoded","")+"\n\n"+
             tr("Audio device pending / RTP clock","音频设备待播放 / RTP 时钟")+"\n"+metric("hp_audio_device_pending_ms","ms")+" / "+metric("hp_audio_clock_hz","Hz")+"\n\n"+
+            tr("RTP cadence deviation (not device clock drift)","RTP 节奏偏差（非设备时钟漂移）")+"\n"+metric("hp_audio_cadence_ppm","ppm")+"\n\n"+
             tr("Local audio backlog estimate","本地音频积压估算")+"\n"+localAudioBacklog()+"\n\n"+
             tr("Audio silence compensation","音频静音补偿累计")+"\n"+metric("hp_audio_concealed_ms","ms")+"\n\n"+
             tr("A/V sync offset unavailable without a shared sender clock","缺少共同发送时钟，暂无法测量音画同步偏差")+"\n\n"+
