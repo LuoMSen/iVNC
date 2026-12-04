@@ -92,6 +92,7 @@ final class PerformancePanel {
             tr("Audio reorder wait","音频乱序等待")+"\n"+metric("hp_audio_jitter_wait_ms"," ms")+"\n\n"+
             tr("Audio late / skipped / overflow","音频过期 / 跳过 / 溢出")+"\n"+metric("hp_audio_late","")+" / "+metric("hp_audio_skipped","")+" / "+metric("hp_audio_overflow","")+"\n\n"+
             tr("Decoded / written PCM bytes","解码 / 写入 PCM 字节")+"\n"+metric("hp_audio_pcm_bytes","")+" / "+metric("hp_audio_written_bytes","")+"\n\n"+
+            tr("PCM starvation polls","PCM 供给不足检测次数")+"\n"+metric("hp_audio_starvation_polls","")+"\n\n"+
             tr("PCM drops / underruns","PCM 丢弃 / 欠载")+"\n"+metric("hp_audio_pcm_drops","")+" / "+metric("hp_audio_underruns","")+"\n\n"+
             tr("Audio ingress mean / peak","音频接收排队平均 / 峰值")+"\n"+metric("hp_audio_net_wait_ms","ms")+" / "+metric("hp_audio_net_max_ms","ms")+"\n\n"+
             tr("Audio ingress drops","音频接收队列丢包")+"\n"+metric("hp_audio_net_drops","")+"\n\n"+
