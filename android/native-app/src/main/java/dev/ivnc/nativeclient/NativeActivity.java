@@ -81,11 +81,24 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
         homeConnect.setOnClickListener(v->{selectedDevice=null;ConnectionProfile p=saved.profile();if(p==null){connectionDialog();return;}host.setText(p.host);port.setText(String.valueOf(p.port));user.setText(p.username);password.setText("");compatibility.setChecked(!p.enhanced);highPerformance.setChecked(p.highPerformance);pipeline.setChecked(p.pipeline);remember.setChecked(true);connect();});
         Button devices=new Button(this);devices.setAllCaps(false);devices.setText(tr("Saved Macs","已保存的 Mac"));devices.setOnClickListener(v->deviceList());card.addView(devices,new LinearLayout.LayoutParams(-1,dp(48)));
         Button discover=new Button(this);discover.setAllCaps(false);discover.setText(tr("Discover Mac","发现 Mac"));discover.setOnClickListener(v->MacDiscovery.show(this,(address,number)->{selectedDevice=null;host.setText(address);port.setText(String.valueOf(number));user.setText("");password.setText("");password.setHint(getString(R.string.ml_mac_password));connectionDialog();}));card.addView(discover,new LinearLayout.LayoutParams(-1,dp(48)));
+        Button performance=new Button(this);performance.setAllCaps(false);performance.setText(tr("Display & performance","显示与性能"));performance.setOnClickListener(v->performanceSettings());card.addView(performance,new LinearLayout.LayoutParams(-1,dp(48)));
         Button edit=new Button(this);edit.setAllCaps(false);edit.setText(R.string.maclink_settings);edit.setOnClickListener(v->connectionDialog());card.addView(edit,new LinearLayout.LayoutParams(-1,dp(48)));home.setVisibility(View.GONE);
     }
     private DebugLog debugLog;
     private AlertDialog debugDialog,connectionPanel;
     private PerformancePanel performancePanel;
+    private TextView performanceHud;
+    private boolean hudEnabled;
+    private HpOffer.DisplayRequest activeRequest;
+    private void refreshHud(){
+        if(performanceHud==null)return;
+        boolean visible=hudEnabled&&connected&&screenReady;
+        performanceHud.setVisibility(visible?View.VISIBLE:View.GONE);
+        if(visible)performanceHud.setText(performancePanel.hud(width,height,activeRequest,connection.profile()!=null&&connection.profile().highPerformance));
+    }
+    private void performanceSettings(){
+        new AlertDialog.Builder(this).setTitle(tr("Display & performance","显示与性能")).setItems(new String[]{tr("Resolution & refresh rate","分辨率与刷新率"),tr("Decoder","解码器"),tr("Decoder capabilities","解码器能力"),hudEnabled?tr("Hide live HUD","关闭实时性能 HUD"):tr("Show live HUD","开启实时性能 HUD")},(d,i)->viewerAction(new String[]{"display-settings","decoder-settings","codec-capabilities","hud"}[i])).setNegativeButton(tr("Close","关闭"),null).show();
+    }
     private int width=1920,height=1080;
     private float cursorX=960,cursorY=540;
     private NativeTrackpad trackpad;
@@ -110,12 +123,14 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
         try{version=getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(android.content.pm.PackageManager.NameNotFoundException ignored){}
         debugLog=new DebugLog("iVNC Native "+version+" · "+android.os.Build.MANUFACTURER+" "+android.os.Build.MODEL+
             " · Android "+android.os.Build.VERSION.RELEASE+" (API "+android.os.Build.VERSION.SDK_INT+")");
+        performancePanel=new PerformancePanel(this);hudEnabled=getSharedPreferences("maclink-video",0).getBoolean("live-hud",true);
         FrameLayout root=new FrameLayout(this);
         root.setBackgroundColor(0xff080d14);
         texture=new TextureView(this);texture.setSurfaceTextureListener(this);renderer=new ViewportRenderer(texture);
         root.addView(texture,new FrameLayout.LayoutParams(-1,-1));
         cursor=new CursorOverlay(this);cursor.setVisibility(View.INVISIBLE);root.addView(cursor,new FrameLayout.LayoutParams(-1,-1));
         cursor.viewport(viewport);
+        performanceHud=new TextView(this);performanceHud.setTextColor(0xffeeeeee);performanceHud.setTextSize(12);performanceHud.setTypeface(android.graphics.Typeface.MONOSPACE);performanceHud.setPadding(dp(10),dp(8),dp(10),dp(8));performanceHud.setBackground(rounded(0xb3000000,8));performanceHud.setClickable(false);performanceHud.setFocusable(false);performanceHud.setVisibility(View.GONE);FrameLayout.LayoutParams hudParams=new FrameLayout.LayoutParams(-2,-2,android.view.Gravity.TOP|android.view.Gravity.LEFT);hudParams.topMargin=dp(16);hudParams.leftMargin=dp(12);root.addView(performanceHud,hudParams);
         status=new TextView(this);status.setTag("native-status");status.setText("Disconnected");status.setVisibility(View.GONE);status.setPadding(20,40,20,12);status.setTextColor(0xffffffff);status.setBackgroundColor(0xcc101b2a);root.addView(status,new FrameLayout.LayoutParams(-1,-2));
         pipeline=new android.widget.ToggleButton(this);pipeline.setChecked(true);
         pipeline.setOnCheckedChangeListener((button,enabled)->{
@@ -233,13 +248,13 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
         if(kind.equals("error")&&NativeConnection.permanentFailure(value))saved.autoResume(false);
         debugLog.add(kind,kind.equals("metrics")?value+" "+renderer.counters():value);
         if(kind.equals("status")&&value.startsWith("Native standard VNC connected"))connected=true;
-        if(kind.equals("error")||(kind.equals("status")&&value.equals("Native connection ended"))){connected=screenReady=false;clipboard.ready(false);trackpad.cancel();cursor.setVisibility(View.INVISIBLE);}
-        if(kind.equals("metrics")){if(performancePanel!=null)performancePanel.update(value);return;}
+        if(kind.equals("error")||(kind.equals("status")&&value.equals("Native connection ended"))){connected=screenReady=false;clipboard.ready(false);trackpad.cancel();cursor.setVisibility(View.INVISIBLE);refreshHud();}
+        if(kind.equals("metrics")){if(performancePanel!=null)performancePanel.update(value);refreshHud();return;}
         if(performancePanel!=null&&(kind.equals("error")||(kind.equals("status")&&(value.startsWith("Connecting")||value.equals("Native connection ended")))))performancePanel.reset();
         if(kind.equals("protocol"))return;
         if(kind.equals("error")){if(errorShown&&connection.state()!=NativeConnection.State.FAILED)return;errorShown=true;if(!synthetic){keyboardDock.hide();showHome();homeMessage.setText(value);}}
         else if(kind.equals("status")&&value.startsWith("Reconnecting in ")){errorShown=false;showHome();if(homeMessage!=null)homeMessage.setText(tr(value,"正在等待自动重连 · "+value.substring("Reconnecting in ".length())));}
-        else if(kind.equals("status")&&value.startsWith("Connecting")){errorShown=false;hideHome();}
+        else if(kind.equals("status")&&value.startsWith("Connecting")){activeRequest=HpOffer.displayRequest;errorShown=false;hideHome();}
         else if(kind.equals("status")&&errorShown)return;
         status.setVisibility(connected&&screenReady&&!errorShown?View.GONE:View.VISIBLE);
         if(kind.equals("size")){
@@ -253,6 +268,7 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
             status.setText((connection.profile()!=null&&connection.profile().highPerformance?"High Performance":"Native Standard")+" · "+value+" Surface posts");
         }
         else status.setText(value);
+        refreshHud();
     }
     private void viewerAction(String action){
         switch(action){
@@ -294,6 +310,7 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
                 android.widget.ScrollView scroll=new android.widget.ScrollView(this);scroll.addView(report);
                 new AlertDialog.Builder(this).setTitle(tr("HEVC decoder capabilities","HEVC 解码器能力")).setView(scroll).setPositiveButton(tr("Close","关闭"),null).show();break;
             }
+            case "hud":hudEnabled=!hudEnabled;getSharedPreferences("maclink-video",0).edit().putBoolean("live-hud",hudEnabled).apply();refreshHud();break;
             case "performance":if(performancePanel==null)performancePanel=new PerformancePanel(this);performancePanel.show();break;
             case "log":showDebugLog();break;
             case "pipeline":pipeline.setChecked(!pipeline.isChecked());break;
@@ -374,7 +391,7 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
     private void pointer(int buttons){lastLocalPointerAt=android.os.SystemClock.uptimeMillis();if(trackpad==null||!trackpad.direct())viewport.follow(cursorX,cursorY);applyViewport();connection.input(handle->NativeRfb.pointer(handle,(int)cursorX,(int)cursorY,buttons));}
     private void offline(){
         releaseMouse();ignoreTouch=false;if(performancePanel!=null)performancePanel.reset();
-        if(keyboardDock!=null)keyboardDock.hide();connected=screenReady=false;touchActive=false;clipboard.ready(false);
+        if(keyboardDock!=null)keyboardDock.hide();connected=screenReady=false;refreshHud();touchActive=false;clipboard.ready(false);
         if(trackpad!=null)trackpad.cancel();if(cursor!=null)cursor.setVisibility(View.INVISIBLE);
     }
     private void stop(){if(keyboardDock!=null)keyboardDock.hide();offline();connection.disconnect();saved.autoResume(false);showHome();if(homeMessage!=null)homeMessage.setText("");}
