@@ -25,7 +25,8 @@ final class PerformanceReport {
         "hp_video_oldest_ms", "hp_video_delay_target_ms", "hp_video_catchup",
         "hp_video_backlog_recoveries", "hp_submit_target_hz", "hp_recoveries", "hp_presentation_buffers", "hp_render_status",
         "hp_ffmpeg_threads_requested", "hp_ffmpeg_threads", "hp_ffmpeg_thread_type", "hp_ffmpeg_slice_capable",
-        "hp_ffmpeg_cpu_flags", "hp_ffmpeg_neon",
+        "hp_ffmpeg_cpu_flags", "hp_ffmpeg_neon", "hp_policy_mode", "hp_policy_reasons", "hp_policy_batch",
+        "hp_policy_threads_next", "hp_policy_threads_applied",
         "hp_audio_packets", "hp_audio_net_drops", "hp_audio_net_wait_ms",
         "hp_audio_late", "hp_audio_skipped", "hp_audio_overflow", "hp_audio_jitter_wait_ms",
         "hp_audio_buffer_ms", "hp_audio_pcm_queue_ms", "hp_audio_device_pending_ms",
@@ -81,12 +82,15 @@ final class PerformanceReport {
             sample.put("audio_protection", number(point.audioProtection()));
             sample.put("video_catchup", number(point.catchUp()));
             sample.put("local_submit_target_hz", number(point.submitTarget()));
+            sample.put("policy_reasons", number(point.reasons()));
             timeline.put(sample);
         }
         report.put("recent_pressure_and_media", timeline);
         report.put("metric_notes", new JSONObject()
             .put("gpu_upload_and_compose", "CPU elapsed time for GL calls")
             .put("gpu_execution", "Asynchronous GPU elapsed timer for the stripe batch, when supported")
+            .put("hp_policy_mode", "0 Clarity, 1 Stable 60, 2 High 120, 3 Auto, 4 Manual")
+            .put("hp_policy_reasons", "Bitmask: 1 video backlog, 2 decode load, 4 audio pressure, 8 thermal pressure, 16 ingress jitter")
             .put("hp_render_status", "0 CPU, 1 GPU pending, 2 GPU active, 3 GPU failed, 4 unsupported input, 5 GPU compiled out, 6 EGL context or Surface failed")
             .put("rtp_missing_estimate", "Observed gaps in authenticated video RTP sequences within the current media offer, including possible local ingress drops")
             .put("fps_estimates", "Sender frame labels and unique TextureView buffer timestamps")

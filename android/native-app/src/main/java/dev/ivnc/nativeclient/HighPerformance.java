@@ -117,7 +117,12 @@ final class HighPerformance implements AutoCloseable {
     private long audioPackets,audioBytes,audioLastTimestamp=-1;private int audioPayload=-1;private long audioTimestampStep;
     private long decodeErrors;private int consecutiveDecodeErrors;private boolean decoderRecoveryPending;
     private long lastVideoPacket=now(),lastVideoControl=now(),lastRecoveryAt;
-    private final HpOffer.DisplayRequest displayRequest=HpOffer.displayRequest;
+    private final HpOffer.DisplayRequest displayRequest=MediaBufferSettings.sessionDisplayRequest(HpOffer.displayRequest,buffers);
+    private final HpPerformancePolicy policy=new HpPerformancePolicy(buffers.mode(),displayRequest.hz(),buffers.videoDelayMs(),buffers.adaptive());
+    private volatile HpPerformancePolicy.Plan plan=policy.initial();
+    private long reportedUnderruns;
+    private boolean sliceCapable;
+    private int threadRequest;
     private final long postIntervalNs=1000000000L/displayRequest.hz();
     byte[] virtualDisplay(){return HpOffer.virtualDisplay(displayRequest);}
     private long sampleReceivedStripes,receivedStripes,compositions,sampleCompositions;
@@ -228,9 +233,9 @@ final class HighPerformance implements AutoCloseable {
         try{android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DISPLAY);}catch(SecurityException ignored){}
         try{while(running&&!failed.get()){
             synchronized(state){Datagram packet=answer==null?null:queue.poll();
-                if(answer!=null){ensureDecoder();long age=oldestVideoMs();catchUp=MediaBufferPolicy.catchUp(buffers.adaptive(),catchUp,age,buffers.videoDelayMs());int budget=catchUp?128:64;int count=0;long batchStart=System.nanoTime();while(packet!=null&&running&&!failed.get()){try{if(packet.epoch()==audioEpoch)accept(packet);}finally{recycle(packet);}if(++count>=budget||decoderRecoveryPending||System.nanoTime()-batchStart>=Math.min(4000000L,postIntervalNs/3))break;packet=queue.poll();}
+                if(answer!=null){ensureDecoder();long age=oldestVideoMs();catchUp=MediaBufferPolicy.catchUp(buffers.adaptive(),catchUp,age,plan.warningMs());int budget=catchUp?128:plan.batch();int count=0;long batchStart=System.nanoTime();while(packet!=null&&running&&!failed.get()){try{if(packet.epoch()==audioEpoch)accept(packet);}finally{recycle(packet);}if(++count>=budget||decoderRecoveryPending||System.nanoTime()-batchStart>=Math.min(4000000L,postIntervalNs/3))break;packet=queue.poll();}
                     if(!running||failed.get())break;long time=now();if(!decoderRecoveryPending)assembler.tick(time);drainDecodeResults();if(decoderRecoveryPending){events.event("status","HP decoder recovery: errors="+decodeErrors);lastRecoveryAt=time;newOffer();continue;}drainRenderResults();
-                    long backlog=oldestVideoMs();if(MediaBufferPolicy.severe(buffers.adaptive(),backlog,buffers.videoDelayMs())){if(backlogSince==0)backlogSince=time;if(time-backlogSince>=5000&&time-lastRecoveryAt>=30000){backlogRecoveries++;lastRecoveryAt=time;backlogSince=0;events.event("status","HP sustained video backlog: "+backlog+" ms");newOffer();continue;}}else backlogSince=0;
+                    long backlog=oldestVideoMs();if(MediaBufferPolicy.severe(buffers.adaptive(),backlog,plan.warningMs())){if(backlogSince==0)backlogSince=time;if(time-backlogSince>=5000&&time-lastRecoveryAt>=30000){backlogRecoveries++;lastRecoveryAt=time;backlogSince=0;events.event("status","HP sustained video backlog: "+backlog+" ms");newOffer();continue;}}else backlogSince=0;
                     feedback(time);capture();
                     if(HpRecoveryPolicy.shouldRecover(time,lastRecoveryAt,lastPicture,lastVideoPacket,lastVideoControl)){lastRecoveryAt=time;events.event("status","HP media recovery: picture_age_ms="+(time-lastPicture)+" video_age_ms="+(time-lastVideoPacket)+" control_age_ms="+(time-lastVideoControl)+" queue_drops="+queueDrops.get());newOffer();}
                 }else if(now()-started>15000)fail("High Performance negotiation timed out; reconnect");
@@ -243,7 +248,7 @@ final class HighPerformance implements AutoCloseable {
     }
     private HpOffer.Answer decoderFormat;
     private String decoderMetrics="";
-    private void ensureDecoder(){if(answer==decoderFormat)return;synchronized(renderGate){synchronized(decodeGate){if(answer==decoderFormat)return;if(decoder!=0){NativeVideo.destroy(decoder);decoder=0;}decoder=NativeVideo.createConfigured(answer.width(),answer.height(),answer.stripes(),buffers.tripleBuffer(),buffers.decoderThreads(),buffers.gpu());if(decoder==0)throw new IllegalStateException("HP decoder allocation");NativeVideo.surface(decoder,surface);decoderMetrics=describeDecoder(NativeVideo.decoderInfo(decoder));firstPost=true;decoderFormat=answer;}}}
+    private void ensureDecoder(){if(answer==decoderFormat)return;synchronized(renderGate){synchronized(decodeGate){if(answer==decoderFormat)return;if(decoder!=0){NativeVideo.destroy(decoder);decoder=0;}threadRequest=buffers.decoderThreads()==0?plan.nextThreads():buffers.decoderThreads();decoder=NativeVideo.createConfigured(answer.width(),answer.height(),answer.stripes(),buffers.tripleBuffer(),threadRequest,buffers.gpu());if(decoder==0)throw new IllegalStateException("HP decoder allocation");NativeVideo.surface(decoder,surface);int[] info=NativeVideo.decoderInfo(decoder);sliceCapable=info!=null&&info.length==6&&info[3]!=0;decoderMetrics=describeDecoder(info);firstPost=true;decoderFormat=answer;}}}
     private static String describeDecoder(int[] info){
         if(info==null||info.length!=6)return "";
         return " hp_ffmpeg_threads_requested="+info[0]+" hp_ffmpeg_threads="+info[1]+
@@ -289,8 +294,10 @@ final class HighPerformance implements AutoCloseable {
             else if(audioDepth>=8){audioProtection=true;audioProtectionUntilNs=begin+1000000000L;}
             else if(audioProtection&&audioDepth<=2&&begin>=audioProtectionUntilNs){audioProtection=false;}
             audioProtectionActive=audioProtection;
-            long interval=(catchUp||audioProtection)?postIntervalNs*2:postIntervalNs;
-            localSubmitHz=(int)Math.round(1e9/interval);
+            int protectedHz=(catchUp||audioProtection)?displayRequest.hz()/2:displayRequest.hz();
+            int target=Math.min(plan.localHz(),protectedHz);
+            long interval=1_000_000_000L/target;
+            localSubmitHz=target;
             nextPostNs=nextPostNs==0||begin-nextPostNs>=interval?begin+interval:nextPostNs+interval;
             synchronized(renderGate){
                 long handle,epoch;
@@ -353,10 +360,19 @@ final class HighPerformance implements AutoCloseable {
             " hp_requested_logical_w="+displayRequest.logicalWidth()+" hp_requested_logical_h="+displayRequest.logicalHeight()+
             " hp_requested_hidpi="+(displayRequest.hiDpi()?1:0);
     }
+    private void updatePerformancePolicy(long time,long elapsed){
+        long underruns=audioCounters.underruns.get();
+        boolean audioPressure=audioProtectionActive||underruns>reportedUnderruns;
+        reportedUnderruns=underruns;
+        plan=policy.update(time,new HpPerformancePolicy.Load(oldestVideoMs(),queue.size(),decodeQueue.size(),
+            decodeNs/(elapsed*1e6),queueWaitNs/1e6/Math.max(1,queueSamples),queueWaitMaxNs/1e6,
+            audioPressure,ThermalMonitor.current()),answer.width(),answer.height(),answer.stripes(),sliceCapable);
+    }
     private void feedback(long time)throws Exception{
         if(time-lastRate>=50){lastRate=time;send(1,HpFeedback.rate(offer.ssrc[1],pictures,time-lastPacket,packets));}
         if(time-lastReport>=1000){lastReport=time;for(int i=1;i<2;i++)if(highest[i]>=0)send(i,HpFeedback.report(offer.ssrc[i],i==0?answer.audioSsrc():answer.videoSsrc(),highest[i],lsr[i],senderAt[i]==0?0:(time-senderAt[i])*65536/1000));
             long elapsed=Math.max(1,time-sampleAt);
+            updatePerformancePolicy(time,elapsed);
             int[] geometry=NativeVideo.dimensions(decoder);
             if(geometry==null||geometry.length!=6)geometry=new int[6];
             events.event("metrics",String.format(java.util.Locale.ROOT,"hp_post_fps=%.1f hp_stripes_s=%.1f hp_decoded_stripes_s=%.1f hp_decode_ms=%.2f hp_present_ms=%.2f hp_queue_wait_ms=%.2f hp_queue_peak=%d hp_backend=FFmpeg hp_rx_fps=%.1f hp_answer_width=%d hp_answer_height=%d hp_answer_stripes=%d hp_stripe_w=%d hp_stripe_h=%d hp_composite_w=%d hp_composite_h=%d hp_surface_w=%d hp_surface_h=%d",1000.0*(posts-samplePosts)/elapsed,1000.0*(receivedStripes-sampleReceivedStripes)/elapsed,1000.0*sampleDecoded/elapsed,decodeNs/1000000.0/Math.max(1,decodeCalls),presentNs/1000000.0/Math.max(1,presentCalls),queueWaitNs/1000000.0/Math.max(1,queueSamples),queuePeak,1000.0*(receivedFrames.count()-sampledReceivedFrames)/elapsed,answer.width(),answer.height(),answer.stripes(),geometry[0],geometry[1],geometry[2],geometry[3],geometry[4],geometry[5])+" "+displayMetrics());
@@ -372,7 +388,7 @@ final class HighPerformance implements AutoCloseable {
             videoCryptoNs=videoCryptoCalls=videoAssemblyNs=videoAssemblyCalls=0;
             sampledDecodedFrames=decodedFrameTotal;sampledReceivedFrames=receivedFrames.count();
             sampleCompositions=compositions;sampleReceivedStripes=receivedStripes;sampleAt=time;samplePosts=posts;sampleDecoded=decodeNs=presentNs=presentCalls=decodeCalls=queueWaitNs=queueSamples=queuePeak=0;
-            events.event("metrics","hp_posts="+posts+" hp_pictures="+pictures+" hp_packets="+packets+" hp_rtp_missing_estimate="+videoRtpStatistics.missingEstimate(answer.stripes())+" hp_render_status="+NativeVideo.renderStatus(decoder)+" hp_presentation_buffers="+NativeVideo.bufferCount(decoder)+" hp_submit_target_hz="+localSubmitHz+" hp_auth_rejects="+authFailures+" hp_queue="+queue.size()+" hp_decode_errors="+decodeErrors+decoderMetrics+audioMetrics+" hp_udp_audio_rcvbuf="+receiveBufferBytes[0]+" hp_udp_video_rcvbuf="+receiveBufferBytes[1]+" hp_video_capacity_mb="+buffers.videoMb()+" hp_video_queue_capacity="+(queue.size()+queue.remainingCapacity())+" hp_video_delay_target_ms="+buffers.videoDelayMs()+" hp_video_oldest_ms="+oldestVideoMs()+" hp_video_catchup="+(catchUp?1:0)+" hp_video_backlog_recoveries="+backlogRecoveries+" hp_decode_queue="+decodeQueue.size()+" hp_decode_queue_bytes="+decodeQueue.bytes()+" hp_decode_queue_age_ms="+decodeQueue.oldestMs()+" hp_decode_queue_overflows="+decodeQueueOverflows+" hp_queue_drops="+queueDrops.get()+" hp_recoveries="+recoveries+" hp_picture_age_ms="+(time-lastPicture)+" hp_video_age_ms="+(time-lastVideoPacket)+" hp_control_age_ms="+(time-lastVideoControl));}
+            events.event("metrics","hp_posts="+posts+" hp_pictures="+pictures+" hp_packets="+packets+" hp_rtp_missing_estimate="+videoRtpStatistics.missingEstimate(answer.stripes())+" hp_render_status="+NativeVideo.renderStatus(decoder)+" hp_presentation_buffers="+NativeVideo.bufferCount(decoder)+" hp_submit_target_hz="+localSubmitHz+" hp_policy_mode="+buffers.mode().ordinal()+" hp_policy_reasons="+plan.reasons()+" hp_policy_batch="+plan.batch()+" hp_policy_threads_next="+(buffers.decoderThreads()==0?plan.nextThreads():buffers.decoderThreads())+" hp_policy_threads_applied="+threadRequest+" hp_auth_rejects="+authFailures+" hp_queue="+queue.size()+" hp_decode_errors="+decodeErrors+decoderMetrics+audioMetrics+" hp_udp_audio_rcvbuf="+receiveBufferBytes[0]+" hp_udp_video_rcvbuf="+receiveBufferBytes[1]+" hp_video_capacity_mb="+buffers.videoMb()+" hp_video_queue_capacity="+(queue.size()+queue.remainingCapacity())+" hp_video_delay_target_ms="+plan.warningMs()+" hp_video_oldest_ms="+oldestVideoMs()+" hp_video_catchup="+(catchUp?1:0)+" hp_video_backlog_recoveries="+backlogRecoveries+" hp_decode_queue="+decodeQueue.size()+" hp_decode_queue_bytes="+decodeQueue.bytes()+" hp_decode_queue_age_ms="+decodeQueue.oldestMs()+" hp_decode_queue_overflows="+decodeQueueOverflows+" hp_queue_drops="+queueDrops.get()+" hp_recoveries="+recoveries+" hp_picture_age_ms="+(time-lastPicture)+" hp_video_age_ms="+(time-lastVideoPacket)+" hp_control_age_ms="+(time-lastVideoControl));}
     }
     private void send(int channel,byte[] plain)throws Exception{byte[] bytes=outgoing[channel].protectRtcp(plain);sockets[channel].send(new DatagramPacket(bytes,bytes.length,peer,ports[channel]));}
     private void clearControl(){byte[] bytes;while((bytes=control.poll())!=null)Arrays.fill(bytes,(byte)0);}

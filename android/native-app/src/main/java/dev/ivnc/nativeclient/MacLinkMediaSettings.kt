@@ -55,7 +55,25 @@ object MacLinkMediaSettings {
         var triple by remember{mutableStateOf(c.tripleBuffer())}
         var gpu by remember{mutableStateOf(c.gpu())}
         var threads by remember{mutableIntStateOf(c.decoderThreads())}
+        var mode by remember{mutableStateOf(c.mode())}
         Text(tr("Media buffers","媒体缓存"),fontSize=22.sp)
+        Text(tr("Performance mode","性能模式"))
+        val modes=listOf(
+            HpPerformancePolicy.Mode.CLARITY to tr("Retina clarity","Retina 清晰度优先"),
+            HpPerformancePolicy.Mode.STABLE_60 to tr("Stable 60","稳定 60"),
+            HpPerformancePolicy.Mode.HIGH_120 to tr("High performance 120","高性能 120"),
+            HpPerformancePolicy.Mode.AUTO to tr("Automatic","自动"),
+            HpPerformancePolicy.Mode.MANUAL to tr("Manual","手动")
+        )
+        modes.chunked(2).forEach{row->
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                row.forEach{(choice,label)->
+                    FilterChip(selected=mode==choice,onClick={mode=choice},label={Text(label)})
+                }
+            }
+        }
+        Text(tr("Stable 60 and High performance 120 request those remote refresh rates. All modes keep the selected pixel size.",
+            "稳定 60 和高性能 120 会请求对应的远端刷新率。所有模式都保留所选像素尺寸。"),color=Color(0xff9ca8ba))
         val presets=listOf(Triple(8,50,200),Triple(16,100,500),Triple(32,250,1000))
         val labels=listOf(tr("Low latency","低延迟"),tr("Balanced","均衡"),tr("Stable","稳定"))
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
@@ -92,7 +110,7 @@ object MacLinkMediaSettings {
         Text(tr("Capacity is not fixed playback delay. Changes apply on next connection.","容量不等于固定播放延迟，下次连接生效。"),color=Color(0xff9ca8ba))
         Row(horizontalArrangement=Arrangement.spacedBy(12.dp)){
             OutlinedButton(onClick={host.dismiss()},modifier=Modifier.weight(1f)){Text(tr("Cancel","取消"))}
-            Button(onClick={MediaBufferSettings.save(activity,MediaBufferSettings.Config(video,delay,audio,adaptive,triple,threads,gpu));host.dismiss()},modifier=Modifier.weight(1f)){Text(tr("Save","保存"))}
+            Button(onClick={MediaBufferSettings.save(activity,MediaBufferSettings.Config(video,delay,audio,adaptive,triple,threads,gpu,mode));host.dismiss()},modifier=Modifier.weight(1f)){Text(tr("Save","保存"))}
         }
     }
     @JvmStatic fun audio(activity:ComponentActivity)=show(activity){host,tr->

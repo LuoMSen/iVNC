@@ -116,6 +116,32 @@ final class PerformancePanel {
             default -> "—";
         };
     }
+    private String policyMode(){
+        return switch(metric("hp_policy_mode","")){
+            case "0" -> tr("Retina clarity","Retina 清晰度优先");
+            case "1" -> tr("Stable 60","稳定 60");
+            case "2" -> tr("High performance 120","高性能 120");
+            case "3" -> tr("Automatic","自动");
+            case "4" -> tr("Manual","手动");
+            default -> "—";
+        };
+    }
+    int localTargetHz(){
+        try{return Integer.parseInt(metric("hp_submit_target_hz",""));}
+        catch(NumberFormatException unavailable){return 0;}
+    }
+    private String policyReasons(){
+        int reasons;
+        try{reasons=Integer.parseInt(metric("hp_policy_reasons",""));}
+        catch(NumberFormatException unavailable){return "—";}
+        java.util.List<String> labels=new java.util.ArrayList<>();
+        if((reasons&HpPerformancePolicy.BACKLOG)!=0)labels.add(tr("video queue","视频积压"));
+        if((reasons&HpPerformancePolicy.DECODE)!=0)labels.add(tr("decode load","解码负载"));
+        if((reasons&HpPerformancePolicy.AUDIO)!=0)labels.add(tr("audio pressure","音频压力"));
+        if((reasons&HpPerformancePolicy.THERMAL)!=0)labels.add(tr("thermal pressure","热压力"));
+        if((reasons&HpPerformancePolicy.JITTER)!=0)labels.add(tr("ingress jitter","接收抖动"));
+        return labels.isEmpty()?tr("Normal","正常"):String.join(" · ",labels);
+    }
     private String decoderThreads(){
         String requested=metric("hp_ffmpeg_threads_requested","");
         String configured=metric("hp_ffmpeg_threads","");
@@ -197,6 +223,10 @@ final class PerformancePanel {
         dialog.update(tr("Active backend","实际解码后端")+"\n"+metric("hp_backend","")+"\n\n"+
             tr("Requested / HPSS confirmed refresh","请求 / HPSS 确认刷新率")+"\n"+requestedHz(null)+" / "+answerHz()+"\n\n"+
             tr("Android display refresh","Android 屏幕刷新率")+"\n"+androidHz()+"\n\n"+
+            tr("Performance mode / local submission target","性能模式 / 本地提交目标")+"\n"+
+            policyMode()+" / "+metric("hp_submit_target_hz","Hz")+" · "+policyReasons()+"\n\n"+
+            tr("Threads requested for the next decoder","下次创建解码器的线程请求")+"\n"+
+            ("0".equals(metric("hp_policy_threads_next",""))?tr("Auto","自动"):metric("hp_policy_threads_next",""))+"\n\n"+
             tr("Surface submissions","画面提交频率")+"\n"+metric("hp_post_fps","FPS")+"\n\n"+
             tr("Complete desktop compositions","完整桌面合成频率")+"\n"+metric("hp_composed_fps","FPS")+"\n\n"+
             tr("Renderer","渲染路径")+"\n"+renderer()+"\n\n"+

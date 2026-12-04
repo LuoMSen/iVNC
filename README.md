@@ -49,6 +49,14 @@ CPU for that media session. Startup, color matching, swap behavior and sustained
 frame rate need real-device checks. PBO upload is deferred pending measurements
 of direct upload cost and driver stalls.
 
+**Media buffers** includes Retina clarity, Stable 60, High performance 120,
+Automatic, and Manual modes. New sessions in Stable 60 or High performance 120
+request the corresponding remote refresh rate. The selected pixel and logical
+sizes stay fixed. During a session, queue age, decode load, audio pressure and
+Android thermal status can lower the local submission rate with hysteresis.
+Auto thread changes take effect at the next decoder creation, including media
+recovery. The app does not interrupt a healthy stream to retune the decoder.
+
 ## Motivation
 
 I wanted to control my Mac from my Android phone with reliable clipboard sharing,

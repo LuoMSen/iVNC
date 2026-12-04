@@ -105,7 +105,7 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
         },(w,h,hz,enabled,retina)->{
             HpOffer.displayRequest=new HpOffer.DisplayRequest(w,h,hz,retina);
             getSharedPreferences("maclink-display",0).edit().putInt("width",w).putInt("height",h).putInt("hz",hz).putBoolean("retina",retina).remove("retina-layout").apply();
-            hudEnabled=enabled;getSharedPreferences("maclink-video",0).edit().putBoolean("live-hud",enabled).apply();refreshHud();if(connected&&screenReady){hideHome();if(connection.profile()!=null&&connection.profile().highPerformance&&!HpOffer.displayRequest.equals(activeRequest))new AlertDialog.Builder(this).setMessage(tr("Reconnect to apply display settings?","立即重连以应用显示设置？")).setPositiveButton(tr("Reconnect","重连"),(d,i)->quickReconnect()).setNegativeButton(tr("Later","稍后"),null).show();}
+            hudEnabled=enabled;getSharedPreferences("maclink-video",0).edit().putBoolean("live-hud",enabled).apply();refreshHud();if(connected&&screenReady){hideHome();if(connection.profile()!=null&&connection.profile().highPerformance&&!MediaBufferSettings.sessionDisplayRequest(HpOffer.displayRequest,MediaBufferSettings.current).equals(activeRequest))new AlertDialog.Builder(this).setMessage(tr("Reconnect to apply display settings?","立即重连以应用显示设置？")).setPositiveButton(tr("Reconnect","重连"),(d,i)->quickReconnect()).setNegativeButton(tr("Later","稍后"),null).show();}
             return kotlin.Unit.INSTANCE;
         });
         composeHome.setSubmitDevice((address,number,username,secret,mode,keep)->{
@@ -173,6 +173,10 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
         android.view.Display display=getDisplay();
         if(display==null)return;
         int target=resumed&&connected&&activeRequest!=null&&connection.profile()!=null&&connection.profile().highPerformance?activeRequest.hz():0;
+        if(target>0&&performancePanel!=null){
+            int localTarget=performancePanel.localTargetHz();
+            if(localTarget>0)target=Math.max(30,Math.min(target,localTarget));
+        }
         if(surface!=ratedSurface||target!=requestedSurfaceHz){
             if(surface!=null&&surface.isValid())try{surface.setFrameRate(target,Surface.FRAME_RATE_COMPATIBILITY_DEFAULT,Surface.CHANGE_FRAME_RATE_ALWAYS);}catch(RuntimeException ignored){}
             ratedSurface=surface;requestedSurfaceHz=target;
@@ -373,7 +377,7 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
         if(kind.equals("protocol"))return;
         if(kind.equals("error")){if(errorShown&&connection.state()!=NativeConnection.State.FAILED)return;errorShown=true;if(!synthetic){keyboardDock.hide();if(composeHome!=null)composeHome.setConnecting(false);showHome();homeMessage.setText(value);}}
         else if(kind.equals("status")&&value.startsWith("Reconnecting in ")){errorShown=false;if(composeHome!=null)composeHome.setConnecting(true);showHome();if(homeMessage!=null)homeMessage.setText(tr(value,"正在等待自动重连 · "+value.substring("Reconnecting in ".length())));}
-        else if(kind.equals("status")&&value.startsWith("Connecting")){activeRequest=HpOffer.displayRequest;errorShown=false;if(composeHome!=null){composeHome.setConnecting(true);showHome();homeMessage.setText(value);}else hideHome();}
+        else if(kind.equals("status")&&value.startsWith("Connecting")){activeRequest=MediaBufferSettings.sessionDisplayRequest(HpOffer.displayRequest,MediaBufferSettings.current);errorShown=false;if(composeHome!=null){composeHome.setConnecting(true);showHome();homeMessage.setText(value);}else hideHome();}
         else if(kind.equals("status")&&errorShown)return;
         status.setVisibility(connected&&screenReady&&!errorShown?View.GONE:View.VISIBLE);
         if(kind.equals("size")){
@@ -421,7 +425,7 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
             case "drag-lock":
                 if(connected)trackpad.setDragLocked(!trackpad.dragLocked());else android.widget.Toast.makeText(this,getString(R.string.ml_connect_first),android.widget.Toast.LENGTH_SHORT).show();break;
             case "connection":trackpad.cancel();keyboardDock.hide();connectionDialog();break;
-            case "refresh":if(connection.profile()!=null&&connection.profile().highPerformance&&!HpOffer.displayRequest.equals(activeRequest))quickReconnect();else connection.input(NativeRfb::refresh);break;
+            case "refresh":if(connection.profile()!=null&&connection.profile().highPerformance&&!MediaBufferSettings.sessionDisplayRequest(HpOffer.displayRequest,MediaBufferSettings.current).equals(activeRequest))quickReconnect();else connection.input(NativeRfb::refresh);break;
             case "reconnect":quickReconnect();break;
             case "save-device":{
                 ConnectionProfile p=connection.profile();if(!connected||!screenReady||p==null){android.widget.Toast.makeText(this,tr("Connect first","请先连接设备"),android.widget.Toast.LENGTH_SHORT).show();break;}
@@ -473,7 +477,7 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
                     try{HpOffer.DisplayRequest request=new HpOffer.DisplayRequest(Integer.parseInt(w.getText().toString()),Integer.parseInt(h.getText().toString()),rate.getSelectedItemPosition()==2?120:rate.getSelectedItemPosition()==1?30:60);
                         HpOffer.displayRequest=request;getSharedPreferences("maclink-display",0).edit().putInt("width",request.width()).putInt("height",request.height()).putInt("hz",request.hz()).putBoolean("retina",request.hiDpi()).apply();
                         dialog.dismiss();
-                        if(connected&&screenReady&&connection.profile()!=null&&connection.profile().highPerformance&&!request.equals(activeRequest)){
+                        if(connected&&screenReady&&connection.profile()!=null&&connection.profile().highPerformance&&!MediaBufferSettings.sessionDisplayRequest(request,MediaBufferSettings.current).equals(activeRequest)){
                             new AlertDialog.Builder(this).setTitle(tr("Apply display settings","应用显示设置")).setMessage(tr("Reconnect now using the current Mac credentials?","使用当前 Mac 的账号密码快速重连并应用新分辨率和刷新率？")).setPositiveButton(tr("Reconnect now","立即重连"),(d,which)->quickReconnect()).setNegativeButton(tr("Later","稍后"),null).show();
                         }else android.widget.Toast.makeText(this,tr("Saved for the next HPSS connection","已保存，下次 HPSS 连接生效"),android.widget.Toast.LENGTH_SHORT).show();
                     }catch(IllegalArgumentException invalid){w.setError(tr("Invalid dimensions","分辨率超出允许范围"));}
