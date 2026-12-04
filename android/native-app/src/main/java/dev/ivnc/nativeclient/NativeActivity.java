@@ -206,7 +206,7 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
             .setPositiveButton(tr("Connect","连接"),null).setNeutralButton(tr("Disconnect","断开"),(dialog,which)->stop())
             .setNegativeButton(tr("Cancel","取消"),null).create();connectionPanel.show();
         connectionPanel.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{if(connect())connectionPanel.dismiss();});
-        connectionPanel.setOnDismissListener(d->password.setText(""));
+        connectionPanel.setOnDismissListener(d->{password.setText("");selectedDevice=null;});
     }
     private boolean connect(){
         status.setVisibility(View.VISIBLE);
@@ -303,7 +303,7 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
             case "fit":releaseMouse();trackpad.cancel();viewport.reset();applyViewport();break;
             case "fill":releaseMouse();trackpad.cancel();viewport.fill();applyViewport();break;
             case "zoom-in":case "zoom-out":
-                viewport.zoomBy(action.equals("zoom-in")?1.4f:1/1.4f,texture.getWidth()/2f,texture.getHeight()/2f);applyViewport();break;
+                releaseMouse();trackpad.cancel();touchActive=false;viewport.zoomBy(action.equals("zoom-in")?1.4f:1/1.4f,texture.getWidth()/2f,texture.getHeight()/2f);applyViewport();break;
             case "help":new AlertDialog.Builder(this).setTitle("Desktop gestures")
                 .setMessage("Use the PAD / TOUCH button to switch input modes. Trackpad is the default. In touch mode, tap the target directly; slide one finger to drag or select text. Two-finger scrolling and pinch zoom work in both modes.\n\nIn trackpad mode: slide one finger to move the pointer. Tap to click. Double-tap with one finger, keep it down after the second tap, then slide to drag. Lift to release.\n\nFor longer text selections, enable Drag lock in the menu, slide one finger (lift and reposition as needed), then turn Drag lock off to release.\n\nSlide two fingers together to scroll; tap with two fingers to right-click.\n\nPinch to zoom. When zoomed in, the view follows your pointer near its edges—keep using one finger to reach the rest of the desktop.\n\nUse Fit desktop to show the whole screen.")
                 .setPositiveButton("Done",null).show();break;
@@ -336,7 +336,7 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
         for(int i=0;i<16&&Math.abs(amount)>=1;i++){int mask=amount>0?positive:negative;connection.input(h->NativeRfb.wheel(h,(int)cursorX,(int)cursorY,mask));amount+=amount>0?-1:1;}return Math.max(-1,Math.min(1,amount));
     }
     @Override public boolean dispatchKeyEvent(android.view.KeyEvent event){
-        if(!connected||!screenReady||(home!=null&&home.getVisibility()==View.VISIBLE)||
+        if(!hasWindowFocus()||getCurrentFocus() instanceof EditText||!connected||!screenReady||(home!=null&&home.getVisibility()==View.VISIBLE)||
             (connectionPanel!=null&&connectionPanel.isShowing())||
             (debugDialog!=null&&debugDialog.isShowing())||(performancePanel!=null&&performancePanel.showing())||
             event.getDeviceId()<0||!event.isFromSource(android.view.InputDevice.SOURCE_KEYBOARD))
@@ -359,7 +359,7 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
         if(event.getActionMasked()==MotionEvent.ACTION_DOWN)releaseMouse();
         int action=event.getActionMasked(),index=event.getActionIndex();
         if(action==MotionEvent.ACTION_DOWN)ignoreTouch=trackpad.direct()&&!viewport.contains(event.getX(),event.getY());
-        if(ignoreTouch)return true;
+        if(ignoreTouch){if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL){ignoreTouch=false;touchActive=false;}return true;}
         if(action==MotionEvent.ACTION_DOWN||action==MotionEvent.ACTION_POINTER_DOWN){
             touchActive=true;trackpad.down(event.getPointerId(index),event.getX(index),event.getY(index),event.getEventTime());
         }else if(action==MotionEvent.ACTION_MOVE){
@@ -373,7 +373,7 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
     }
     private void pointer(int buttons){lastLocalPointerAt=android.os.SystemClock.uptimeMillis();if(trackpad==null||!trackpad.direct())viewport.follow(cursorX,cursorY);applyViewport();connection.input(handle->NativeRfb.pointer(handle,(int)cursorX,(int)cursorY,buttons));}
     private void offline(){
-        releaseMouse();
+        releaseMouse();ignoreTouch=false;if(performancePanel!=null)performancePanel.reset();
         if(keyboardDock!=null)keyboardDock.hide();connected=screenReady=false;touchActive=false;clipboard.ready(false);
         if(trackpad!=null)trackpad.cancel();if(cursor!=null)cursor.setVisibility(View.INVISIBLE);
     }
