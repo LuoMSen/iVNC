@@ -67,7 +67,7 @@ class MacLinkHome(context: Context, private val action: (String) -> Unit, privat
                         Column(Modifier.widthIn(max = 900.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text(if(editing) tr("Device configuration","设备配置") else if(settings) tr("Display & performance","显示与性能") else "MacLink", fontSize = 25.sp)
-                                TextButton(enabled=!busy,onClick = { if(editing) {closeEditor();action("cancel-edit")} else if(settings) settings=false else action("settings") }) { Text(if(editing||settings) tr("Back","返回") else tr("Settings","设置")) }
+                                TextButton(enabled=!busy,onClick = { if(editing) {closeEditor();action("cancel-edit")} else if(settings) {settings=false;action("cancel-settings")} else action("settings") }) { Text(if(editing||settings) tr("Back","返回") else tr("Settings","设置")) }
                             }
                             if(busy) Connecting() else if(editing) Editor() else if(settings) Settings() else Home()
                         }
