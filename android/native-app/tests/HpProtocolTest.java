@@ -25,19 +25,8 @@ public final class HpProtocolTest {
             require(HpWire.number((byte[])HpWire.get(HpWire.inflate((byte[])audio.get(HpOffer.BLOB)),3),1)==offer.ssrc[0],"Offer SSRC/secrets mapping");
             require(at+audioSize+92+videoSize==bytes.length,"Offer stream offsets");
         }
-        HpOffer.retinaLayout=0;
         byte[] retina=HpOffer.virtualDisplay(new HpOffer.DisplayRequest(2880,1920,60,true));
-        require(HpWire.u32(retina,168)==1440&&HpWire.u32(retina,172)==960&&HpWire.u32(retina,176)==2880&&HpWire.u32(retina,180)==1920,"Experimental HiDPI field layout");
-        try {
-            HpOffer.retinaLayout=1;
-            byte[] reverse=HpOffer.virtualDisplay(new HpOffer.DisplayRequest(2880,1920,60,true));
-            require(HpWire.u32(reverse,168)==2880&&HpWire.u32(reverse,172)==1920&&HpWire.u32(reverse,176)==1440&&HpWire.u32(reverse,180)==960,"Retina Lab B");
-            HpOffer.retinaLayout=2;
-            byte[] control=HpOffer.virtualDisplay(new HpOffer.DisplayRequest(2880,1920,60,true));
-            require(Arrays.equals(control,HpOffer.virtualDisplay(new HpOffer.DisplayRequest(2880,1920,60,false))),"Retina Lab C control");
-            HpOffer.retinaLayout=1;
-            require(Arrays.equals(control,HpOffer.virtualDisplay(new HpOffer.DisplayRequest(2880,1920,60,false))),"Normal mode ignores lab layout");
-        } finally { HpOffer.retinaLayout=0; }
+        require(HpWire.u32(retina,168)==2880&&HpWire.u32(retina,172)==1920&&HpWire.u32(retina,176)==1440&&HpWire.u32(retina,180)==960,"Pixel-first Retina layout");
         require(Arrays.equals(HpOffer.virtualDisplay(new HpOffer.DisplayRequest(1920,1080,60)),HpOffer.virtualDisplay(new HpOffer.DisplayRequest(1920,1080,60,false))),"Legacy 1x compatibility");
         byte[] highRefresh=HpOffer.virtualDisplay(new HpOffer.DisplayRequest(1920,1080,120));
         require(java.nio.ByteBuffer.wrap(highRefresh).getDouble(184)==120,"120 Hz display request");
