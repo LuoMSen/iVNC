@@ -35,6 +35,6 @@ for lib in avutil avcodec swscale; do cp "$VIDEO_ROOT/install/lib/lib${lib}.so" 
   -I"$VIDEO_ROOT/install/include" -L"$OUT" \
   "$PROJECT_ROOT/android/native-app/src/main/cpp/video-decoder.cpp" \
   "$PROJECT_ROOT/android/native-app/src/main/cpp/video-jni.cpp" \
-  -lavcodec -lavutil -lswscale -landroid -llog -static-libstdc++ \
+  -lavcodec -lavutil -lswscale -landroid -llog -lEGL -lGLESv3 -static-libstdc++ \
   -Wl,-z,max-page-size=16384 -Wl,-soname,libivncvideo.so -o "$OUT/libivncvideo.so"
 printf 'Native video libraries ready in %s\n' "$OUT"
