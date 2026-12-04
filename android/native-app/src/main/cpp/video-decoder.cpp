@@ -85,10 +85,18 @@ int VideoDecoder::decodePacket(AVPacket* packet,int64_t timestamp,int stripe,boo
     for(auto& item:pending_){if(item.used&&item.timestamp==timestamp){slot=&item;break;}if(!item.used&&!slot)slot=&item;}
     if(!slot)return -4;
     *slot=Pending{timestamp,stripe,true};
-    error = avcodec_send_packet(codec_, packet);
+    {
+        VideoTiming::Scope timer(timing_, VideoTiming::SendPacket);
+        error = avcodec_send_packet(codec_, packet);
+    }
     if (error < 0) { slot->used=false; return error; }
     int result = 0;
-    while ((error = avcodec_receive_frame(codec_, frame_)) >= 0) {
+    for (;;) {
+        {
+            VideoTiming::Scope timer(timing_, VideoTiming::ReceiveFrame);
+            error = avcodec_receive_frame(codec_, frame_);
+        }
+        if (error < 0) break;
         auto entry=std::find_if(pending_.begin(),pending_.end(),[this](const Pending& item){return item.used&&item.timestamp==frame_->pts;});
         if(entry==pending_.end()){av_frame_unref(frame_);return -3;}
         int painted=paint(entry->stripe);
@@ -107,34 +115,40 @@ int VideoDecoder::paint(int stripe) {
     const int y = stripe * frame_->height;
     if(y>=height_)return -5;
     // Convert into a full-height scratch stripe so the last padded stripe cannot overflow.
-    scaler_ = sws_getCachedContext(scaler_, width_, frame_->height, AVPixelFormat(frame_->format),
-        width_, frame_->height, AV_PIX_FMT_RGBA, SWS_BILINEAR, nullptr, nullptr, nullptr);
-    if (!scaler_) return -6;
-    const int matrix = frame_->colorspace == AVCOL_SPC_BT709 ? SWS_CS_ITU709 : SWS_CS_DEFAULT;
-    const int* coefficients = sws_getCoefficients(matrix);
-    int *srcTable=nullptr,*dstTable=nullptr;
-    int srcRange=0,dstRange=0,brightness=0,contrast=0,saturation=0;
-    const int range=frame_->color_range == AVCOL_RANGE_JPEG;
-    if(sws_getColorspaceDetails(scaler_,&srcTable,&srcRange,&dstTable,&dstRange,&brightness,&contrast,&saturation)<0
-        || !srcTable || !dstTable || srcRange!=range || dstRange!=1
-        || brightness!=0 || contrast!=(1<<16) || saturation!=(1<<16)
-        || memcmp(srcTable,coefficients,4*sizeof(int))!=0 || memcmp(dstTable,coefficients,4*sizeof(int))!=0)
-        sws_setColorspaceDetails(scaler_, coefficients, range, coefficients, 1, 0, 1 << 16, 1 << 16);
     const bool padded = frame_->height > height_ - y;
-    if (padded) {
-        try { const size_t required=size_t(width_) * frame_->height * 4 + AV_INPUT_BUFFER_PADDING_SIZE; if(scratch_.size()<required)scratch_.resize(required); }
-        catch (...) { return AVERROR(ENOMEM); }
+    {
+        VideoTiming::Scope timer(timing_, VideoTiming::ConvertRgba);
+        scaler_ = sws_getCachedContext(scaler_, width_, frame_->height, AVPixelFormat(frame_->format),
+            width_, frame_->height, AV_PIX_FMT_RGBA, SWS_BILINEAR, nullptr, nullptr, nullptr);
+        if (!scaler_) return -6;
+        const int matrix = frame_->colorspace == AVCOL_SPC_BT709 ? SWS_CS_ITU709 : SWS_CS_DEFAULT;
+        const int* coefficients = sws_getCoefficients(matrix);
+        int *srcTable=nullptr,*dstTable=nullptr;
+        int srcRange=0,dstRange=0,brightness=0,contrast=0,saturation=0;
+        const int range=frame_->color_range == AVCOL_RANGE_JPEG;
+        if(sws_getColorspaceDetails(scaler_,&srcTable,&srcRange,&dstTable,&dstRange,&brightness,&contrast,&saturation)<0
+            || !srcTable || !dstTable || srcRange!=range || dstRange!=1
+            || brightness!=0 || contrast!=(1<<16) || saturation!=(1<<16)
+            || memcmp(srcTable,coefficients,4*sizeof(int))!=0 || memcmp(dstTable,coefficients,4*sizeof(int))!=0)
+            sws_setColorspaceDetails(scaler_, coefficients, range, coefficients, 1, 0, 1 << 16, 1 << 16);
+        if (padded) {
+            try { const size_t required=size_t(width_) * frame_->height * 4 + AV_INPUT_BUFFER_PADDING_SIZE; if(scratch_.size()<required)scratch_.resize(required); }
+            catch (...) { return AVERROR(ENOMEM); }
+        }
+        uint8_t* destinations[] = { padded ? scratch_.data() : pixels_.data() + size_t(y) * width_ * 4, nullptr, nullptr, nullptr };
+        int strides[] = { width_ * 4, 0, 0, 0 };
+        if (sws_scale(scaler_, frame_->data, frame_->linesize, 0, frame_->height, destinations, strides) != frame_->height) return -7;
     }
-    uint8_t* destinations[] = { padded ? scratch_.data() : pixels_.data() + size_t(y) * width_ * 4, nullptr, nullptr, nullptr };
-    int strides[] = { width_ * 4, 0, 0, 0 };
-    if (sws_scale(scaler_, frame_->data, frame_->linesize, 0, frame_->height, destinations, strides) != frame_->height) return -7;
-    if (padded) memcpy(pixels_.data() + size_t(y) * width_ * 4, scratch_.data(),
-        size_t(height_ - y) * width_ * 4);
-    decodedWidth_=frame_->width; decodedHeight_=frame_->height;
-    std::fill(changedRows_.begin()+y,changedRows_.begin()+std::min(height_,y+frame_->height),true);
-    dirtyFirst_=std::min(dirtyFirst_,y);
-    dirtyLast_=std::max(dirtyLast_,std::min(height_,y+frame_->height));
-    seen_[stripe] = true;
+    {
+        VideoTiming::Scope timer(timing_, VideoTiming::ComposeCpu);
+        if (padded) memcpy(pixels_.data() + size_t(y) * width_ * 4, scratch_.data(),
+            size_t(height_ - y) * width_ * 4);
+        decodedWidth_=frame_->width; decodedHeight_=frame_->height;
+        std::fill(changedRows_.begin()+y,changedRows_.begin()+std::min(height_,y+frame_->height),true);
+        dirtyFirst_=std::min(dirtyFirst_,y);
+        dirtyLast_=std::max(dirtyLast_,std::min(height_,y+frame_->height));
+        seen_[stripe] = true;
+    }
     if(gpuDisabled_.load()&&gpuCapture_){gpuCapture_=false;gpuMailbox_.clear();}
     if(gpuCapture_&&!gpuMailbox_.publish(stripe,frame_)){
         gpuCaptureFailed_.store(true);
@@ -150,12 +164,15 @@ int VideoDecoder::preparePresentation() {
     // All regions are required only for initialization. Apple subsequently sends
     // dirty stripes independently; unchanged regions may never arrive again.
     if (!std::all_of(seen_.begin(), seen_.end(), [](bool seen) { return seen; })) return 0;
-    for(int row=dirtyFirst_;row<dirtyLast_;){
-        if(!changedRows_[row]){++row;continue;}
-        int first=row;while(row<dirtyLast_&&changedRows_[row])++row;
-        size_t offset=size_t(first)*width_*4;
-        memcpy(presentation_.data()+offset,pixels_.data()+offset,size_t(row-first)*width_*4);
-        std::fill(changedRows_.begin()+first,changedRows_.begin()+row,false);
+    if (dirtyFirst_ < dirtyLast_) {
+        VideoTiming::Scope timer(timing_, VideoTiming::CopyDesktop);
+        for(int row=dirtyFirst_;row<dirtyLast_;){
+            if(!changedRows_[row]){++row;continue;}
+            int first=row;while(row<dirtyLast_&&changedRows_[row])++row;
+            size_t offset=size_t(first)*width_*4;
+            memcpy(presentation_.data()+offset,pixels_.data()+offset,size_t(row-first)*width_*4);
+            std::fill(changedRows_.begin()+first,changedRows_.begin()+row,false);
+        }
     }
 #ifdef MACLINK_EXPERIMENTAL_GPU
     // Keep the GPU batch aligned with the prepared CPU mosaic. If a prior post
@@ -206,21 +223,33 @@ int VideoDecoder::postPrepared() {
         if (ANativeWindow_setBuffersGeometry(window_, width_, height_, WINDOW_FORMAT_RGBA_8888) != 0) return 0;
     }
     ANativeWindow_Buffer buffer;
-    if (ANativeWindow_lock(window_, &buffer, nullptr) != 0) { surfaceWidth_=0;surfaceHeight_=0; return 0; }
+    int lockResult;
+    {
+        VideoTiming::Scope timer(timing_, VideoTiming::WindowLock);
+        lockResult = ANativeWindow_lock(window_, &buffer, nullptr);
+    }
+    if (lockResult != 0) { surfaceWidth_=0;surfaceHeight_=0; return 0; }
+    auto unlockAndPost = [this] {
+        VideoTiming::Scope timer(timing_, VideoTiming::WindowPost);
+        return ANativeWindow_unlockAndPost(window_);
+    };
     surfaceWidth_=buffer.width; surfaceHeight_=buffer.height;
     if (!buffer.bits || buffer.format != WINDOW_FORMAT_RGBA_8888 || buffer.stride < width_ || buffer.width != width_ || buffer.height != height_) {
-        ANativeWindow_unlockAndPost(window_);
+        unlockAndPost();
         surfaceWidth_=0;surfaceHeight_=0;
         return 0;
     }
-    if (buffer.stride == width_) {
-        memcpy(buffer.bits, presentation_.data(), size_t(width_) * height_ * 4);
-    } else {
-        for (int row = 0; row < height_; row++)
-            memcpy(static_cast<uint8_t*>(buffer.bits) + size_t(row) * buffer.stride * 4,
-                presentation_.data() + size_t(row) * width_ * 4, size_t(width_) * 4);
+    {
+        VideoTiming::Scope timer(timing_, VideoTiming::CopyWindow);
+        if (buffer.stride == width_) {
+            memcpy(buffer.bits, presentation_.data(), size_t(width_) * height_ * 4);
+        } else {
+            for (int row = 0; row < height_; row++)
+                memcpy(static_cast<uint8_t*>(buffer.bits) + size_t(row) * buffer.stride * 4,
+                    presentation_.data() + size_t(row) * width_ * 4, size_t(width_) * 4);
+        }
     }
-    if (ANativeWindow_unlockAndPost(window_) != 0) { surfaceWidth_=0;surfaceHeight_=0; return 0; }
+    if (unlockAndPost() != 0) { surfaceWidth_=0;surfaceHeight_=0; return 0; }
     prepared_ = false;
     return 0x10000;
 }

@@ -7,7 +7,12 @@ The viewer includes full-screen touch and trackpad control, pinch zoom, pointer-
 panning, drag selection, an advanced keyboard, encrypted saved login and
 reconnection when returning from another app. Choose enhanced Apple Standard mode
 or the native High Performance preview, which uses encrypted UDP media and HEVC
-decoding on a virtual display. High Performance audio is not implemented.
+decoding on a virtual display. High Performance audio uses Android AAC decoding
+and AudioTrack. The performance panel shows interval samples for the decode queue,
+FFmpeg calls, CPU conversion/copies, and Surface operations. Experimental GPU
+upload and composition are timed on the CPU side, with EGL swap shown separately.
+Stage percentiles use 0.25 ms buckets through 32 ms, with the interval maximum as
+the upper bound for overflow samples.
 
 ## Motivation
 

@@ -130,3 +130,17 @@ Java_dev_ivnc_nativeclient_NativeVideo_snapshot(JNIEnv* env,jclass,jlong handle)
     if(result)env->SetByteArrayRegion(result,0,size,reinterpret_cast<const jbyte*>(pixels));
     return result;
 }
+
+extern "C" JNIEXPORT jlongArray JNICALL
+Java_dev_ivnc_nativeclient_NativeVideo_drainTimings(JNIEnv* env,jclass,jlong handle) {
+    auto entry=lookup(handle);
+    if (!entry) return nullptr;
+    constexpr jsize size = VideoTiming::StageCount * VideoTiming::ValuesPerStage;
+    auto result=env->NewLongArray(size);
+    if (!result) return nullptr;
+    const auto report=entry->decoder.drainTimings();
+    jlong values[size];
+    for (jsize i=0;i<size;++i) values[i]=report[i];
+    env->SetLongArrayRegion(result,0,size,values);
+    return result;
+}

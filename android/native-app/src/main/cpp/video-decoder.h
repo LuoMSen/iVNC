@@ -8,6 +8,7 @@
 #include <vector>
 #include "gpu-stripe-mailbox.h"
 #include "gpu-renderer.h"
+#include "video-timing.h"
 extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libswscale/swscale.h>
@@ -30,6 +31,7 @@ public:
     void enableGpuCapture(bool enabled) { gpuCapture_=enabled; if(!enabled)gpuMailbox_.clear(); }
     GpuStripeMailbox::Batch takeGpuStripes(){return gpuMailbox_.take();}
     bool gpuCaptureFailed() const {return gpuCaptureFailed_.load();}
+    VideoTiming::Report drainTimings() { return timing_.drain(); }
     void dimensions(int* out) const;
     const uint8_t* snapshot(int& width,int& height) const;
     int decodedWidth_=0, decodedHeight_=0;
@@ -40,7 +42,8 @@ private:
     GpuStripeMailbox gpuMailbox_;
     bool gpuCapture_=false; // guarded by the decoder lock
     std::atomic<bool> gpuCaptureFailed_{false};
-    GpuRenderer gpu_;
+    VideoTiming timing_;
+    GpuRenderer gpu_{&timing_};
     GpuStripeMailbox::Batch gpuBatch_{};
     bool gpuReseed_=true;
     bool gpuActive_=false;

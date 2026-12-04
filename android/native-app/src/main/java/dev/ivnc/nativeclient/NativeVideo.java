@@ -28,5 +28,7 @@ final class NativeVideo {
     static native byte[] snapshot(long handle);
     /** Stripe, complete composition and last locked Surface width/height pairs. */
     static native int[] dimensions(long handle);
+    /** Per-stage interval samples: count, mean, max, P95 and P99; durations in nanoseconds. */
+    static native long[] drainTimings(long handle);
     static native void destroy(long handle);
 }

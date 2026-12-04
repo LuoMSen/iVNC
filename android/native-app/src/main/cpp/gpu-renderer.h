@@ -4,13 +4,14 @@
 #include <cstdint>
 #include <cstddef>
 #include "gpu-stripe-mailbox.h"
+#include "video-timing.h"
 #include <GLES3/gl3.h>
 #include <android/native_window.h>
 
 // All methods, including destruction, must run on the owning render thread.
 class GpuRenderer {
 public:
-    GpuRenderer()=default;
+    explicit GpuRenderer(VideoTiming* timing = nullptr) : timing_(timing) {}
     GpuRenderer(const GpuRenderer&)=delete;
     GpuRenderer& operator=(const GpuRenderer&)=delete;
     ~GpuRenderer(){close();}
@@ -32,6 +33,11 @@ public:
     }
     // Upload planar 8-bit YUV420; caller owns the decoded planes until return.
     bool upload420(int width,int height,const uint8_t* const planes[3],const int strides[3]){
+        if (!timing_) return uploadPlanes(width,height,planes,strides);
+        VideoTiming::Scope timer(*timing_, VideoTiming::GpuUpload);
+        return uploadPlanes(width,height,planes,strides);
+    }
+    bool uploadPlanes(int width,int height,const uint8_t* const planes[3],const int strides[3]){
         if(context_==EGL_NO_CONTEXT||width<1||height<1||width>4096||height>4096||!planes||!strides)return false;
         for(int i=0;i<3;i++){
             int w=i==0?width:(width+1)/2,h=i==0?height:(height+1)/2;
@@ -120,6 +126,11 @@ void main(){
     }
     // Rebuild the persistent texture from the CPU mosaic after a Surface change.
     bool seedDesktop(const uint8_t* rgba,int w,int h){
+        if (!timing_) return uploadDesktop(rgba,w,h);
+        VideoTiming::Scope timer(*timing_, VideoTiming::GpuUpload);
+        return uploadDesktop(rgba,w,h);
+    }
+    bool uploadDesktop(const uint8_t* rgba,int w,int h){
         if(!rgba||!allocateDesktop(w,h))return false;
         glBindTexture(GL_TEXTURE_2D,desktop_);
         glPixelStorei(GL_UNPACK_ALIGNMENT,1);
@@ -132,6 +143,11 @@ void main(){
         return glGetError()==GL_NO_ERROR;
     }
     bool composeStripe(int top,int rows,bool bt709,bool fullRange){
+        if (!timing_) return drawStripe(top,rows,bt709,fullRange);
+        VideoTiming::Scope timer(*timing_, VideoTiming::GpuCompose);
+        return drawStripe(top,rows,bt709,fullRange);
+    }
+    bool drawStripe(int top,int rows,bool bt709,bool fullRange){
         if(!fbo_||top<0||rows<1||top>=desktopH_||width_!=desktopW_||rows!=height_)return false;
         // Clip a padded bottom stripe without rescaling its visible rows.
         int bottom=desktopH_-top-rows;
@@ -178,7 +194,12 @@ void main(){
     // remain available for the next render call, or cleanup on another thread.
     bool detach(){return display_!=EGL_NO_DISPLAY&&eglMakeCurrent(display_,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT)==EGL_TRUE;}
     bool attach(){return display_!=EGL_NO_DISPLAY&&context_!=EGL_NO_CONTEXT&&surface_!=EGL_NO_SURFACE&&eglMakeCurrent(display_,surface_,surface_,context_)==EGL_TRUE;}
-    bool swap(){return surface_!=EGL_NO_SURFACE&&eglSwapBuffers(display_,surface_)==EGL_TRUE;}
+    bool swap(){
+        if (surface_==EGL_NO_SURFACE) return false;
+        if (!timing_) return eglSwapBuffers(display_,surface_)==EGL_TRUE;
+        VideoTiming::Scope timer(*timing_, VideoTiming::EglSwap);
+        return eglSwapBuffers(display_,surface_)==EGL_TRUE;
+    }
     void close(){
         if(display_==EGL_NO_DISPLAY)return;
         if(context_!=EGL_NO_CONTEXT&&(eglGetCurrentContext()==context_||attach())){glDeleteTextures(3,textures_);if(fbo_)glDeleteFramebuffers(1,&fbo_);if(desktop_)glDeleteTextures(1,&desktop_);if(program_)glDeleteProgram(program_);if(vao_)glDeleteVertexArrays(1,&vao_);}
@@ -192,6 +213,7 @@ void main(){
         surface_=EGL_NO_SURFACE;context_=EGL_NO_CONTEXT;display_=EGL_NO_DISPLAY;
     }
 private:
+    VideoTiming* timing_;
     GLuint desktop_=0,fbo_=0;
     int desktopW_=0,desktopH_=0;
     static GLuint compile(GLenum type,const char* source){GLuint shader=glCreateShader(type);if(!shader)return 0;glShaderSource(shader,1,&source,nullptr);glCompileShader(shader);GLint ok=0;glGetShaderiv(shader,GL_COMPILE_STATUS,&ok);if(!ok){glDeleteShader(shader);return 0;}return shader;}

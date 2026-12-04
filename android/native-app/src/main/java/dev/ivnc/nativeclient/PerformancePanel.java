@@ -18,7 +18,7 @@ final class PerformancePanel {
     PerformancePanel(Activity activity){this.activity=activity;}
     private String tr(String en,String zh){return activity.getResources().getConfiguration().getLocales().get(0).getLanguage().equals("zh")?zh:en;}
     void update(String metrics){
-        if(!metrics.startsWith("hp_post_fps=")&&!metrics.startsWith("hp_posts=")&&!metrics.startsWith("hp_decode_p95_ms=")&&!metrics.startsWith("hp_post_gap_ms=")&&!metrics.startsWith("hp_decode_frame_estimate=")&&!metrics.startsWith("hp_queue_wait_max_ms=")&&!metrics.startsWith("hp_video_crypto_ms="))return;
+        if(!metrics.startsWith("hp_post_fps=")&&!metrics.startsWith("hp_posts=")&&!metrics.startsWith("hp_decode_p95_ms=")&&!metrics.startsWith("hp_post_gap_ms=")&&!metrics.startsWith("hp_decode_frame_estimate=")&&!metrics.startsWith("hp_queue_wait_max_ms=")&&!metrics.startsWith("hp_video_crypto_ms=")&&!metrics.startsWith("hp_stage_decode_wait_count="))return;
         if(metrics.startsWith("hp_post_fps="))values.clear();
         for(String item:metrics.split(" ")){int eq=item.indexOf('=');if(eq>0)values.put(item.substring(0,eq),item.substring(eq+1));}
         sampledAt=android.os.SystemClock.elapsedRealtime();refresh();
@@ -51,6 +51,34 @@ final class PerformancePanel {
             double device=Double.parseDouble(metric("hp_audio_device_pending_ms",""));
             return String.format(Locale.ROOT,"%.1f ms",ingress+pcm+device);
         }catch(NumberFormatException e){return "—";}
+    }
+    private String stage(String key,String en,String zh){
+        String prefix="hp_stage_"+key;
+        String count=metric(prefix+"_count","");
+        if(count.equals("0")||count.equals("—"))return "";
+        return tr(en,zh)+" · "+count+"\n"+
+            metric(prefix+"_mean_ms","ms")+" / "+metric(prefix+"_max_ms","ms")+" / "+
+            metric(prefix+"_p95_ms","ms")+" / "+metric(prefix+"_p99_ms","ms")+"\n\n";
+    }
+    private String stageReport(){
+        if(metric("hp_stage_decode_wait_count","").equals("—"))return "";
+        return tr("Stage timing", "分阶段耗时")+"\n"+
+            tr("Mean / max / P95 / P99, with sample counts","平均 / 最大 / P95 / P99，标题附样本数")+"\n\n"+
+            stage("ingress_wait","Video UDP queue wait","视频 UDP 队列等待")+
+            stage("rtp_crypto","RTP validation and decryption","RTP 验证与解密")+
+            stage("assembly","Video stripe assembly","视频条带组装")+
+            stage("decode_wait","Decode queue wait","解码队列等待")+
+            stage("send","FFmpeg send_packet","FFmpeg 送包")+
+            stage("receive","FFmpeg receive_frame","FFmpeg 取帧")+
+            stage("convert","CPU YUV to RGBA","CPU YUV 转 RGBA")+
+            stage("compose","CPU stripe bookkeeping and padded copy","CPU 条带合成与边界复制")+
+            stage("desktop_copy","CPU dirty desktop copy","CPU 桌面脏区复制")+
+            stage("window_copy","CPU copy to Surface","CPU 复制到 Surface")+
+            stage("gpu_upload","GPU texture upload (CPU elapsed)","GPU 纹理上传（CPU 侧耗时）")+
+            stage("gpu_compose","GPU shader and stripe composition (CPU elapsed)","GPU 着色器与条带合成（CPU 侧耗时）")+
+            stage("egl_swap","eglSwapBuffers call","eglSwapBuffers 调用")+
+            stage("window_lock","ANativeWindow_lock call","ANativeWindow_lock 调用")+
+            stage("window_post","ANativeWindow_unlockAndPost call","ANativeWindow_unlockAndPost 调用");
     }
     private String geometry(String key){String w=metric(key+"_w",""),h=metric(key+"_h","");return w.equals("0")||h.equals("0")||w.equals("—")||h.equals("—")?"—":w+" × "+h;}
     private String thermal(){
@@ -85,6 +113,7 @@ final class PerformancePanel {
             tr("Mean successful presentation call","平均成功提交调用")+"\n"+metric("hp_present_ms","ms")+"\n\n"+
             tr("Decode P95 / P99 / max (stripe call)","解码 P95 / P99 / 最大值（条带调用）")+"\n"+metric("hp_decode_p95_ms","ms")+" / "+metric("hp_decode_p99_ms","ms")+" / "+metric("hp_decode_max_ms","ms")+"\n\n"+
             tr("Present P95 / P99 / max (successful call)","提交 P95 / P99 / 最大值（成功调用）")+"\n"+metric("hp_present_p95_ms","ms")+" / "+metric("hp_present_p99_ms","ms")+" / "+metric("hp_present_max_ms","ms")+"\n\n"+
+            stageReport()+
             tr("Post interval mean / max","提交间隔平均 / 最大")+"\n"+metric("hp_post_gap_ms","ms")+" / "+metric("hp_post_gap_max_ms","ms")+"\n\n"+
             tr("Mean absolute deviation from requested interval","提交间隔相对请求周期的平均绝对偏差")+"\n"+metric("hp_post_jitter_ms","ms")+"\n\n"+
             tr("Mean / peak packet queue wait","平均 / 峰值队列等待")+"\n"+metric("hp_queue_wait_ms","ms")+" / "+metric("hp_queue_wait_max_ms","ms")+"\n\n"+
