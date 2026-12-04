@@ -130,7 +130,7 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
     private PerformancePanel performancePanel;
     private MacLinkHud performanceHud;
     private final android.os.Handler hudHandler=new android.os.Handler(android.os.Looper.getMainLooper());
-    private final Runnable hudTick=new Runnable(){public void run(){refreshHud();hudHandler.postDelayed(this,1000);}};
+    private final Runnable hudTick=new Runnable(){public void run(){refreshHud();if(performancePanel!=null)performancePanel.refresh();hudHandler.postDelayed(this,1000);}};
     private boolean hudEnabled;
     private HpOffer.DisplayRequest activeRequest;
     private void refreshHud(){
