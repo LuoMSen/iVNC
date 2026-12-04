@@ -48,10 +48,10 @@ final class HpAudioOutput implements AutoCloseable {
                 .setBufferSizeInBytes(Math.max(min,rate*channels*2*buffers.audioMs()/1000)).setTransferMode(AudioTrack.MODE_STREAM).setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY).build();
             if(track.getState()!=AudioTrack.STATE_INITIALIZED)return;
             int frameBytes=channels*2;
-            int targetFrames=Math.min(track.getBufferCapacityInFrames(),rate*(buffers.audioMs()>=1000?200:buffers.audioMs()>=500?120:80)/1000);
+            int targetFrames=Math.min(track.getBufferCapacityInFrames(),rate*MediaBufferPolicy.audioTargetMs(buffers.audioMs())/1000);
             int actual=track.setBufferSizeInFrames(targetFrames);
             bufferMs=(actual>0?actual:track.getBufferSizeInFrames())*1000/rate;
-            if(android.os.Build.VERSION.SDK_INT>=31)track.setStartThresholdInFrames(Math.max(1,Math.min(track.getBufferSizeInFrames(),rate*(buffers.audioMs()>=1000?100:buffers.audioMs()>=500?60:40)/1000)));
+            if(android.os.Build.VERSION.SDK_INT>=31)track.setStartThresholdInFrames(Math.max(1,Math.min(track.getBufferSizeInFrames(),rate*MediaBufferPolicy.audioStartMs(buffers.audioMs())/1000)));
             track.play();
             int previousUnderruns=track.getUnderrunCount();long lastGrow=0,lastUnderrun=android.os.SystemClock.elapsedRealtime(),lastShrink=lastUnderrun;
             long previousHead=0,headWrap=0;boolean growPending=false;
