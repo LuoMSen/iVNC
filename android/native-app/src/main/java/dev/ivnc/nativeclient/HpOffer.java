@@ -40,6 +40,11 @@ final class HpOffer implements AutoCloseable {
         return new Answer(number(audio,1),number(video,1),width,height,stripes);
     }
     private static byte[] parameters(byte[] body,int start,int length,int field)throws Exception{Map<String,Object> map=HpPlist.decode(java.util.Arrays.copyOfRange(body,start,start+length));return (byte[])get(inflate((byte[])map.get(BLOB)),field);}
-    static byte[] virtualDisplay(){ByteBuffer b=ByteBuffer.allocate(196);b.put((byte)29).put((byte)0).putShort((short)192).putShort((short)1).putShort((short)1).putInt(0);b.putShort((short)184);b.put("Screen Sharing Virtual Display".getBytes(java.nio.charset.StandardCharsets.US_ASCII));b.position(142);b.putFloat(1920*25.4f/132).putFloat(1080*25.4f/132).putInt(7680).putInt(4320);b.position(164);b.putShort((short)7).putShort((short)1);b.putInt(1920).putInt(1080).putInt(1920).putInt(1080).putDouble(60).putInt(0);return b.array();}
+    record DisplayRequest(int width,int height,int hz){
+        DisplayRequest{if(width<640||height<480||width>4096||height>4096||(long)width*height>8388608||(hz!=30&&hz!=60))throw new IllegalArgumentException("HP display request");}
+    }
+    static volatile DisplayRequest displayRequest=new DisplayRequest(1920,1080,60);
+    static byte[] virtualDisplay(){DisplayRequest d=displayRequest;return virtualDisplay(d);}
+    static byte[] virtualDisplay(DisplayRequest d){ByteBuffer b=ByteBuffer.allocate(196);b.put((byte)29).put((byte)0).putShort((short)192).putShort((short)1).putShort((short)1).putInt(0);b.putShort((short)184);b.put("Screen Sharing Virtual Display".getBytes(java.nio.charset.StandardCharsets.US_ASCII));b.position(142);b.putFloat(d.width()*25.4f/132).putFloat(d.height()*25.4f/132).putInt(7680).putInt(4320);b.position(164);b.putShort((short)7).putShort((short)1);b.putInt(d.width()).putInt(d.height()).putInt(d.width()).putInt(d.height()).putDouble(d.hz()).putInt(0);return b.array();}
     @Override public void close(){for(byte[] key:keys)java.util.Arrays.fill(key,(byte)0);java.util.Arrays.fill(session,(byte)0);}
 }
