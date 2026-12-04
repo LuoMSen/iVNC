@@ -18,7 +18,7 @@ final class NativeConnection implements AutoCloseable {
     private volatile boolean foreground;
     private Surface surface;
     private long handle;
-    private boolean started,wanted;
+    private boolean started,wanted,closed;
     private int retries;
     enum State { IDLE, CONNECTING, STREAMING, RETRY_WAIT, PAUSED, FAILED }
     private State state=State.IDLE;
@@ -31,7 +31,7 @@ final class NativeConnection implements AutoCloseable {
     private final Runnable retry=()->start();
     private void cancelRetry(){main.removeCallbacks(retry);}
     private void retryLater(){
-        cancelRetry();cancelTimeout();if(!wanted||!foreground||surface==null){state=wanted?State.PAUSED:State.FAILED;return;}
+        cancelRetry();cancelTimeout();if(!wanted||!foreground||surface==null){state=wanted?State.PAUSED:(state==State.FAILED?State.FAILED:State.IDLE);return;}
         if(retries>=RETRY_MS.length){wanted=false;state=State.FAILED;events.event("error","Automatic reconnect limit reached; connect manually.");return;}
         state=State.RETRY_WAIT;long delay=RETRY_MS[retries++];events.event("status","Reconnecting in "+(delay/1000)+"s ("+retries+"/"+RETRY_MS.length+")");main.postDelayed(retry,delay);
     }
@@ -42,19 +42,19 @@ final class NativeConnection implements AutoCloseable {
     }
     ConnectionProfile profile(){return profile;}
     void connect(ConnectionProfile profile){suspend();this.profile=profile;wanted=true;retries=0;start();}
-    void foreground(boolean visible){foreground=visible;if(visible){retries=0;start();}else {suspend();state=wanted?State.PAUSED:State.IDLE;}}
-    void surface(Surface surface){if(this.surface!=surface){suspend();Surface old=this.surface;this.surface=surface;if(old!=null)worker.execute(old::release);}start();}
+    void foreground(boolean visible){if(closed||foreground==visible)return;foreground=visible;if(visible){retries=0;start();}else {suspend();state=wanted?State.PAUSED:State.IDLE;}}
+    void surface(Surface surface){if(this.surface!=surface){suspend();Surface old=this.surface;this.surface=surface;if(old!=null)worker.execute(old::release);if(surface==null)state=wanted?State.PAUSED:State.IDLE;}start();}
     void disconnect(){wanted=false;profile=null;suspend();state=State.IDLE;}
     void input(LongConsumer action){synchronized(lifetime){if(handle!=0)action.accept(handle);}}
     boolean keys(int[] keys){synchronized(lifetime){return handle!=0&&NativeRfb.keys(handle,keys);}}
     boolean clipboard(int action,byte[] bytes){synchronized(lifetime){return handle!=0&&NativeRfb.clipboard(handle,action,bytes);}}
     private void suspend(){cancelRetry();cancelTimeout();epoch++;started=false;synchronized(lifetime){if(handle!=0)NativeRfb.stop(handle);}}
     private void start(){
-        if(!wanted||started||!foreground||surface==null||!surface.isValid()||profile==null)return;
+        if(closed||!wanted||started||!foreground||surface==null||!surface.isValid()||profile==null)return;
         cancelRetry();started=true;state=State.CONNECTING;final long token=++epoch;armTimeout(token);events.event("status","Connecting to Mac");final Surface target=surface;final ConnectionProfile selected=profile;
         worker.execute(()->{
-            final long session;
-            synchronized(lifetime){
+            long session=0;
+            try{synchronized(lifetime){
                 if(token!=epoch||!foreground)return;
                 session=NativeRfb.create(new NativeRfb.Events(){
                     public void event(String kind,String value){main.post(()->{
@@ -66,13 +66,14 @@ final class NativeConnection implements AutoCloseable {
                     });}
                     public void clipboard(byte[] bytes){main.post(()->{if(token==epoch&&foreground)events.clipboard(bytes);});}
                 });
-                handle=session;NativeRfb.pipeline(session,selected.pipeline);NativeRfb.enhanced(session,selected.enhanced);NativeRfb.highPerformance(session,selected.highPerformance);
+                if(session==0)throw new IllegalStateException("Native session allocation failed");handle=session;NativeRfb.pipeline(session,selected.pipeline);NativeRfb.enhanced(session,selected.enhanced);NativeRfb.highPerformance(session,selected.highPerformance);
             }
-            try{NativeRfb.run(session,selected.host,selected.port,selected.username,selected.password,target);}
-            finally{synchronized(lifetime){if(handle==session)handle=0;NativeRfb.destroy(session);}
+            NativeRfb.run(session,selected.host,selected.port,selected.username,selected.password,target);}
+            catch(RuntimeException|LinkageError failure){main.post(()->{if(token==epoch&&foreground)events.event("error","Native session initialization or execution failed");});}
+            finally{synchronized(lifetime){if(handle==session)handle=0;if(session!=0)NativeRfb.destroy(session);}
                 main.post(()->{if(token==epoch&&foreground&&started){started=false;retryLater();}});
             }
         });
     }
-    @Override public void close(){disconnect();surface(null);worker.shutdown();}
+    @Override public void close(){if(closed)return;disconnect();surface(null);closed=true;worker.shutdown();}
 }
