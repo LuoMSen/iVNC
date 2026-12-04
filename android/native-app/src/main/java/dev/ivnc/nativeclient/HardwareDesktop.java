@@ -15,6 +15,8 @@ final class HardwareDesktop implements AutoCloseable {
     private int pendingStripe=-1;
     private long pendingPts, releasedAt;
     private boolean dirty;
+    private int decoded;
+    int takeDecoded(){int count=decoded;decoded=0;return count;}
     private final float[] transform=new float[16];
     private final FloatBuffer quad=ByteBuffer.allocateDirect(64).order(ByteOrder.nativeOrder()).asFloatBuffer();
     HardwareDesktop(Surface target,int width,int height,int stripes,HevcParameters parameters)throws Exception{
@@ -39,7 +41,7 @@ final class HardwareDesktop implements AutoCloseable {
             }
             if(timestamp!=pendingPts*1000L)throw new IllegalStateException("Hardware output timestamp mismatch");
             composer.paint(pendingStripe,egl.externalTexture(),transform);
-            pendingStripe=-1;dirty=true;
+            pendingStripe=-1;dirty=true;decoded++;
         }
         decoder.drainOne((stripe,pts)->{pendingStripe=stripe;pendingPts=pts;releasedAt=System.nanoTime();});
         return dirty&&composer.ready();
