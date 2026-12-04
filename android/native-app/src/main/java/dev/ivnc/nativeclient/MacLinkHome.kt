@@ -26,6 +26,24 @@ class MacLinkHome(context: Context, private val action: (String) -> Unit, privat
     private var message by mutableStateOf("")
     private var hasDevice by mutableStateOf(false)
     private var settings by mutableStateOf(false)
+    private var editing by mutableStateOf(false)
+    private var busy by mutableStateOf(false)
+    private var address by mutableStateOf("")
+    private var port by mutableStateOf("5900")
+    private var username by mutableStateOf("")
+    private var secret by mutableStateOf("")
+    private var mode by mutableIntStateOf(0)
+    private var rememberLogin by mutableStateOf(true)
+    private var storedSecret by mutableStateOf(false)
+    private var editorError by mutableStateOf("")
+    var submitDevice: ((String,String,String,String,Int,Boolean)->Boolean)? = null
+    fun openEditor(host:String,port:String,user:String,mode:Int,remember:Boolean,stored:Boolean) {
+        address=host;this.port=port;username=user;this.mode=mode;rememberLogin=remember;storedSecret=stored;secret="";editorError="";settings=false;editing=true
+    }
+    fun setConnecting(value:Boolean){busy=value;if(value){editing=false;settings=false;secret=""}}
+    fun closeEditor(){editing=false;secret="";editorError=""}
+    fun isEditing()=editing
+    
     private var draftW by mutableStateOf("1920")
     private var draftH by mutableStateOf("1080")
     private var hz by mutableIntStateOf(60)
@@ -43,10 +61,10 @@ class MacLinkHome(context: Context, private val action: (String) -> Unit, privat
                     Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
                         Column(Modifier.widthIn(max = 900.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(if(settings) tr("Display & performance","显示与性能") else "MacLink", fontSize = 25.sp)
-                                TextButton(onClick = { if(settings) settings=false else action("settings") }) { Text(if(settings) tr("Back","返回") else tr("Settings","设置")) }
+                                Text(if(editing) tr("Device configuration","设备配置") else if(settings) tr("Display & performance","显示与性能") else "MacLink", fontSize = 25.sp)
+                                TextButton(onClick = { if(editing) {closeEditor();action("cancel-edit")} else if(settings) settings=false else action("settings") }) { Text(if(editing||settings) tr("Back","返回") else tr("Settings","设置")) }
                             }
-                            if(settings) Settings() else Home()
+                            if(busy) Connecting() else if(editing) Editor() else if(settings) Settings() else Home()
                         }
                     }
                 }
@@ -55,7 +73,38 @@ class MacLinkHome(context: Context, private val action: (String) -> Unit, privat
     }
     fun update(device: String, message: String, hasDevice: Boolean) { this.device=device; this.message=message; this.hasDevice=hasDevice }
     fun openSettings(w: Int,h: Int,rate: Int,enabled: Boolean) { draftW=w.toString();draftH=h.toString();hz=rate;hud=enabled;error=false;settings=true }
-    fun back(): Boolean { if(!settings)return false;settings=false;return true }
+    fun back(): Boolean { if(busy){action("cancel-connect");return true};if(editing){closeEditor();action("cancel-edit");return true};if(!settings)return false;settings=false;return true }
+    @Composable private fun Connecting(){
+        Surface(shape=RoundedCornerShape(22.dp),color=card){
+            Column(Modifier.fillMaxWidth().padding(28.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(20.dp)){
+                CircularProgressIndicator(color=accent)
+                Text(tr("Connecting to Mac","正在连接 Mac"),fontSize=22.sp)
+                Text(message.ifEmpty{tr("Waiting for the first frame","等待首帧画面")},color=muted)
+                OutlinedButton(onClick={action("cancel-connect")},modifier=Modifier.fillMaxWidth()){Text(tr("Cancel connection","取消连接"))}
+            }
+        }
+    }
+    @Composable private fun Editor(){
+        Surface(shape=RoundedCornerShape(22.dp),color=card){
+            Column(Modifier.fillMaxWidth().padding(24.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
+                OutlinedTextField(address,{address=it},label={Text(tr("Host address","主机地址"))},singleLine=true,modifier=Modifier.fillMaxWidth())
+                OutlinedTextField(port,{port=it},label={Text(tr("Port","端口"))},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),modifier=Modifier.fillMaxWidth())
+                OutlinedTextField(username,{username=it},label={Text(tr("Username","用户名"))},singleLine=true,modifier=Modifier.fillMaxWidth())
+                OutlinedTextField(secret,{secret=it},label={Text(tr("Password","密码"))},placeholder={if(storedSecret)Text(tr("Saved password","已保存密码"))},visualTransformation=androidx.compose.ui.text.input.PasswordVisualTransformation(),keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password),singleLine=true,modifier=Modifier.fillMaxWidth())
+                Text(tr("Screen sharing mode","屏幕共享模式"),fontSize=20.sp)
+                listOf("HPSS",tr("Standard","标准"),tr("Compatibility","兼容")).forEachIndexed{i,label->
+                    Row(verticalAlignment=Alignment.CenterVertically){RadioButton(selected=mode==i,onClick={mode=i});Text(label)}
+                }
+                Row(verticalAlignment=Alignment.CenterVertically){Checkbox(checked=rememberLogin,onCheckedChange={rememberLogin=it});Text(tr("Remember credentials","记住登录凭据"))}
+                if(editorError.isNotEmpty())Text(editorError,color=Color(0xffff8585))
+                Button(onClick={
+                    if(submitDevice?.invoke(address,port,username,secret,mode,rememberLogin)==true){closeEditor()}
+                    else editorError=tr("Check address, port and credentials","请检查地址、端口及登录凭据")
+                },modifier=Modifier.fillMaxWidth().heightIn(min=52.dp),shape=RoundedCornerShape(12.dp)){Text(tr("Connect","连接"))}
+                if(storedSecret)TextButton(onClick={action("forget")}){Text(tr("Forget saved credentials","删除保存凭据"),color=Color(0xffff8585))}
+            }
+        }
+    }
     @Composable private fun Home() {
         Text(tr("My devices","我的设备"), fontSize=20.sp)
         Text(tr("Local Mac screen sharing","局域网 · Mac 原生屏幕共享"),color=muted)
