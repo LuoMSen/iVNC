@@ -25,9 +25,11 @@ public final class HpProtocolTest {
             require(HpWire.number((byte[])HpWire.get(HpWire.inflate((byte[])audio.get(HpOffer.BLOB)),3),1)==offer.ssrc[0],"Offer SSRC/secrets mapping");
             require(at+audioSize+92+videoSize==bytes.length,"Offer stream offsets");
         }
+        byte[] highRefresh=HpOffer.virtualDisplay(new HpOffer.DisplayRequest(1920,1080,120));
+        require(java.nio.ByteBuffer.wrap(highRefresh).getDouble(184)==120,"120 Hz display request");
         byte[] custom=HpOffer.virtualDisplay(new HpOffer.DisplayRequest(1920,1280,30));
         require(custom.length==196&&HpWire.u32(custom,168)==1920&&HpWire.u32(custom,172)==1280&&HpWire.u32(custom,176)==1920&&HpWire.u32(custom,180)==1280&&java.nio.ByteBuffer.wrap(custom).getDouble(184)==30,"Custom display layout");
-        for(int[] invalid:new int[][]{{0,1080,60},{4096,4096,60},{1920,1080,120}}){
+        for(int[] invalid:new int[][]{{0,1080,60},{4096,4096,60},{1920,1080,144}}){
             boolean rejected=false;try{new HpOffer.DisplayRequest(invalid[0],invalid[1],invalid[2]);}catch(IllegalArgumentException expected){rejected=true;}
             require(rejected,"Invalid display request rejected");
         }
