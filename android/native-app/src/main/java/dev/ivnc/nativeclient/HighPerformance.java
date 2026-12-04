@@ -42,6 +42,7 @@ final class HighPerformance implements AutoCloseable {
     private long audioWaitNs,audioWaitSamples,audioWaitMaxNs;
     private final Object audioLock=new Object();
     private final Thread audioWorker;
+    private final Thread[] receivers=new Thread[2];
     private HpSrtp audioIncoming,audioOutgoing;
     private long audioSsrc,audioLocalSsrc,audioHighest=-1,audioLsr,audioSenderAt,audioReportAt;
     private int audioPort;
@@ -96,7 +97,7 @@ final class HighPerformance implements AutoCloseable {
         if(callback==null)return;
         byte[] rgba=null;int w=0,h=0;
         try{if(decoder!=0&&answer!=null){rgba=NativeVideo.snapshot(decoder);w=answer.width();h=answer.height();}}catch(OutOfMemoryError ignored){}
-        callback.complete(rgba,w,h);
+        try{callback.complete(rgba,w,h);}catch(RuntimeException ignored){}
     }
     private final java.util.HashSet<Integer> receivedFrames=new java.util.HashSet<>();
     private final java.util.HashSet<Integer> decodedFrameEstimate=new java.util.HashSet<>();
@@ -124,7 +125,7 @@ final class HighPerformance implements AutoCloseable {
         try{for(int channel=0;channel<2;channel++){sockets[channel]=new DatagramSocket(null);sockets[channel].setReceiveBufferSize(channel==0?512*1024:Math.min(8*1024*1024,Math.max(4*1024*1024,buffers.videoMb()*256*1024)));sockets[channel].bind(new InetSocketAddress(5900+channel));receiveBufferBytes[channel]=sockets[channel].getReceiveBufferSize();}}
         catch(Exception error){for(DatagramSocket socket:sockets)if(socket!=null)socket.close();throw error;}
         audioWorker=new Thread(this::pumpAudio,"ivnc-hp-audio-transport");audioWorker.start();worker=new Thread(this::pump,"ivnc-hp-media");active.set(this);worker.start();
-        for(int i=0;i<2;i++){final int channel=i;new Thread(()->receive(channel),"ivnc-hp-udp-"+i).start();}
+        for(int i=0;i<2;i++){final int channel=i;receivers[i]=new Thread(()->receive(channel),"ivnc-hp-udp-"+i);receivers[i].start();}
         events.event("status","High Performance UDP channels ready");
     }
     static long now(){return System.nanoTime()/1000000;}
@@ -145,7 +146,8 @@ final class HighPerformance implements AutoCloseable {
     }
     /** Native TCP loop sends offers only after its encrypted record transition completes. */
     byte[] poll(){if(failed.get())throw new IllegalStateException("HP media failed");return control.poll();}
-    private void receive(int channel){try{android.os.Process.setThreadPriority(channel==0?android.os.Process.THREAD_PRIORITY_AUDIO:android.os.Process.THREAD_PRIORITY_DISPLAY);}catch(SecurityException ignored){}byte[] buffer=new byte[2049];DatagramPacket packet=new DatagramPacket(buffer,buffer.length);try{while(running){packet.setLength(buffer.length);sockets[channel].receive(packet);
+    private void receive(int channel){try{android.os.Process.setThreadPriority(channel==0?android.os.Process.THREAD_PRIORITY_AUDIO:android.os.Process.THREAD_PRIORITY_DISPLAY);}catch(SecurityException ignored){}byte[] buffer=new byte[2049];DatagramPacket packet=new DatagramPacket(buffer,buffer.length);try{while(running&&!failed.get()){packet.setLength(buffer.length);sockets[channel].receive(packet);
+        if(!running||failed.get())break;
         if(!peer.equals(packet.getAddress())||packet.getLength()>2048)continue;
         Datagram d=new Datagram(channel,copyPacket(buffer,packet.getLength()),System.nanoTime(),audioEpoch);
         if(channel==0){if(!audioQueue.offer(d)){Datagram dropped=audioQueue.poll();if(dropped!=null){audioQueueDrops.incrementAndGet();recycle(dropped);}if(!audioQueue.offer(d)){audioQueueDrops.incrementAndGet();recycle(d);}}}else if(!queue.offer(d)){queueDrops.incrementAndGet();recycle(d);continue;}if(channel==1)signal();
@@ -201,5 +203,5 @@ final class HighPerformance implements AutoCloseable {
     private void clearControl(){byte[] bytes;while((bytes=control.poll())!=null)Arrays.fill(bytes,(byte)0);}
     private void resetCrypto(){synchronized(audioLock){audioEpoch++;audioAttempts=0;audioAttemptAt=0;if(audioDecoder!=null){audioDecoder.close();audioDecoder=null;}if(audioIncoming!=null)audioIncoming.close();if(audioOutgoing!=null)audioOutgoing.close();audioIncoming=audioOutgoing=null;audioQueue.clear();audioMetrics="";audioWaitNs=audioWaitSamples=audioWaitMaxNs=0;}if(incoming!=null)for(HpSrtp context:incoming)if(context!=null)context.close();if(outgoing!=null)for(HpSrtp context:outgoing)if(context!=null)context.close();incoming=outgoing=null;}
     private void fail(String message){if(running&&failed.compareAndSet(false,true)){for(DatagramSocket socket:sockets)if(socket!=null)socket.close();audioWorker.interrupt();signal();events.event("error",message);}}
-    @Override public void close(){if(!closed.compareAndSet(false,true))return;running=false;active.compareAndSet(this,null);for(DatagramSocket socket:sockets)socket.close();audioWorker.interrupt();worker.interrupt();try{if(Thread.currentThread()!=audioWorker)audioWorker.join(1000);if(Thread.currentThread()!=worker)worker.join(5000);}catch(InterruptedException ignored){Thread.currentThread().interrupt();}clearControl();}
+    @Override public void close(){if(!closed.compareAndSet(false,true))return;running=false;active.compareAndSet(this,null);for(DatagramSocket socket:sockets)socket.close();audioWorker.interrupt();worker.interrupt();try{for(Thread receiver:receivers)if(receiver!=null&&Thread.currentThread()!=receiver)receiver.join(1000);if(Thread.currentThread()!=audioWorker)audioWorker.join(1000);if(Thread.currentThread()!=worker)worker.join(5000);}catch(InterruptedException ignored){Thread.currentThread().interrupt();}clearControl();}
 }
