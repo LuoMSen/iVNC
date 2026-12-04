@@ -104,6 +104,7 @@ final class PerformancePanel {
             tr("Audio silence compensation","音频静音补偿累计")+"\n"+metric("hp_audio_concealed_ms","ms")+"\n\n"+
             tr("A/V sync offset unavailable without a shared sender clock","缺少共同发送时钟，暂无法测量音画同步偏差")+"\n\n"+
             tr("Audio buffer / PCM queue","音频缓冲 / PCM 排队")+"\n"+metric("hp_audio_buffer_ms","ms")+" / "+metric("hp_audio_pcm_queue_ms","ms")+"\n\n"+
+            tr("Actual UDP receive buffers audio / video","UDP 实际接收缓冲 音频 / 视频")+"\n"+metric("hp_udp_audio_rcvbuf","B")+" / "+metric("hp_udp_video_rcvbuf","B")+"\n\n"+
             tr("Video ingress drops","视频接收队列丢包")+"\n"+metric("hp_queue_drops","")+"\n\n"+
             tr("Audio decoder starts","音频解码器启动次数")+"\n"+metric("hp_audio_attempts","")+"\n\n"+
             tr("System thermal status","系统热状态")+"\n"+thermal()+"\n\n"+
