@@ -20,6 +20,13 @@ final class HighPerformance implements AutoCloseable {
     private final ArrayBlockingQueue<byte[]> control=new ArrayBlockingQueue<>(8);
     private final AtomicBoolean failed=new AtomicBoolean();private volatile boolean running=true;private final Thread worker;
     private final Object state=new Object();private HpOffer offer;private HpOffer.Answer answer;private HpSrtp[] incoming,outgoing;private HpVideo assembler;private long decoder;
+    // Disabled until an explicit experimental setting is wired in.
+    private boolean hardwareRequested=false;
+    private HardwareDesktop hardware;
+    private HevcParameters parameters;
+    private final java.util.ArrayDeque<HpVideo.Picture> hardwareQueue=new java.util.ArrayDeque<>();
+    private long hardwareBytes;
+    private static final class HardwareFailure extends RuntimeException {HardwareFailure(Throwable cause){super(cause);}}
     private long sampleAt=now(),samplePosts,samplePictures,sampleDecoded,decodeNs,presentNs,presentCalls,decodeCalls,queueWaitNs,queueSamples,queuePeak;
     private long started=now(),lastPicture=started,lastPacket=started,lastPost,lastRate,lastReport,posts,packets,pictures,authFailures;
     private final long[] highest={-1,-1},lsr=new long[2],senderAt=new long[2];private int recoveries;private long recoveryWindow=now();
@@ -56,18 +63,19 @@ final class HighPerformance implements AutoCloseable {
     private void pump(){
         try{while(running&&!failed.get()){
             synchronized(state){Datagram packet=answer==null?null:queue.poll();
-                if(answer!=null){ensureDecoder();int count=0;while(packet!=null){accept(packet);if(++count>=64)break;packet=queue.poll();}
-                    long time=now();assembler.tick(time);if(time-lastPost>=8){long begin=System.nanoTime();int rendered=NativeVideo.present(decoder);presentNs+=System.nanoTime()-begin;presentCalls++;lastPost=time;if(rendered<0)throw new IllegalStateException("HP presentation");if((rendered&0x10000)!=0){posts++;if(posts==1||posts%30==0)events.event("frames",Long.toString(posts));}}
+                if(answer!=null){try{ensureDecoder();int count=0;while(packet!=null){accept(packet);if(++count>=64)break;packet=queue.poll();}
+                    long time=now();assembler.tick(time);if(time-lastPost>=8){long begin=System.nanoTime();int rendered;if(hardwareRequested){try{if(hardware!=null){hardware.pump();flushHardware();}rendered=hardware!=null&&hardware.present()?0x10000:0;}catch(RuntimeException e){throw new HardwareFailure(e);}}else rendered=NativeVideo.present(decoder);presentNs+=System.nanoTime()-begin;presentCalls++;lastPost=time;if(rendered<0)throw new IllegalStateException("HP presentation");if((rendered&0x10000)!=0){posts++;if(posts==1||posts%30==0)events.event("frames",Long.toString(posts));}}
                     feedback(time);
-                    if(time-lastPicture>3000){newOffer();events.event("status","High Performance stalled; restarting media");}
+                    if(time-lastPicture>3000){if(hardwareRequested)throw new HardwareFailure(new IllegalStateException("Hardware stalled"));newOffer();events.event("status","High Performance stalled; restarting media");}
+                    }catch(HardwareFailure failure){hardwareRequested=false;closeHardware();decoderFormat=null;events.event("status","Experimental hardware decode failed; restarting HPSS with FFmpeg");newOffer();}
                 }else if(now()-started>8000)fail("High Performance negotiation timed out; select Standard to reconnect");
             }
             Thread.sleep(2);
         }}catch(InterruptedException ignored){}catch(Throwable error){if(running)fail("High Performance media decode failed; select Standard to reconnect");}
-        finally{synchronized(state){if(decoder!=0)NativeVideo.destroy(decoder);decoder=0;resetCrypto();if(offer!=null)offer.close();queue.clear();}}
+        finally{synchronized(state){closeHardware();if(decoder!=0)NativeVideo.destroy(decoder);decoder=0;resetCrypto();if(offer!=null)offer.close();queue.clear();}}
     }
     private HpOffer.Answer decoderFormat;
-    private void ensureDecoder(){if(answer==decoderFormat)return;if(decoder!=0)NativeVideo.destroy(decoder);decoder=NativeVideo.create(answer.width(),answer.height(),answer.stripes());if(decoder==0)throw new IllegalStateException("HP decoder allocation");NativeVideo.surface(decoder,surface);decoderFormat=answer;}
+    private void ensureDecoder(){if(answer==decoderFormat)return;closeHardware();if(hardwareRequested){parameters=new HevcParameters();decoderFormat=answer;return;}if(decoder!=0)NativeVideo.destroy(decoder);decoder=NativeVideo.create(answer.width(),answer.height(),answer.stripes());if(decoder==0)throw new IllegalStateException("HP decoder allocation");NativeVideo.surface(decoder,surface);decoderFormat=answer;}
     private void accept(Datagram datagram)throws Exception{
         queueWaitNs+=System.nanoTime()-datagram.receivedNs();queueSamples++;queuePeak=Math.max(queuePeak,queue.size()+1);int channel=datagram.channel();byte[] bytes=datagram.bytes();if(bytes.length<2)return;
         if((bytes[1]&255)>=192&&(bytes[1]&255)<=223){byte[] plain=incoming[channel].rtcp(bytes);if(plain==null){authFailures++;return;}if(plain.length>=16&&(plain[1]&255)==200){lsr[channel]=HpWire.u32(plain,10);senderAt[channel]=now();}return;}
@@ -76,8 +84,32 @@ final class HighPerformance implements AutoCloseable {
         if(rtp.payloadType()!=100)throw new IllegalArgumentException("HP unsupported video payload");packets++;if(rtp.ssrc()==answer.videoSsrc())highest[1]=Math.max(highest[1],HpSrtp.extend(highest[1],rtp.seq()));assembler.push(rtp,now());
     }
     private void picture(HpVideo.Picture picture){
+        if(hardwareRequested){try{hardwarePicture(picture);}catch(Exception e){throw new HardwareFailure(e);}return;}
         long begin=System.nanoTime();int decoded=NativeVideo.decodeOnly(decoder,picture.data(),picture.don(),picture.stripe());decodeNs+=System.nanoTime()-begin;decodeCalls++;if(decoded>=0)sampleDecoded+=decoded&0xffff;if(decoded<0)throw new IllegalStateException("HP HEVC stripe");pictures++;lastPicture=now();
         try{send(1,HpFeedback.ack(offer.ssrc[1],picture.don()));}catch(Exception error){throw new IllegalStateException("HP acknowledgement");}
+    }
+    private void closeHardware(){
+        if(hardware!=null){try{hardware.close();}catch(RuntimeException ignored){}hardware=null;}
+        hardwareQueue.clear();hardwareBytes=0;parameters=null;
+    }
+    private void hardwarePicture(HpVideo.Picture picture)throws Exception{
+        boolean changed=parameters.accept(picture.data());
+        if(hardware!=null&&changed)throw new IllegalStateException("HEVC parameters changed");
+        if(hardware==null){
+            if(!parameters.ready()||!picture.key())throw new IllegalStateException("Missing initial HEVC configuration");
+            hardware=new HardwareDesktop(surface,answer.width(),answer.height(),answer.stripes(),parameters);
+        }
+        if(hardwareQueue.size()>=64||hardwareBytes+picture.data().length>16777216)throw new IllegalStateException("Hardware queue capacity");
+        hardwareQueue.add(picture);hardwareBytes+=picture.data().length;flushHardware();
+    }
+    private void flushHardware(){
+        while(!hardwareQueue.isEmpty()){
+            HpVideo.Picture p=hardwareQueue.peek();long begin=System.nanoTime();
+            boolean accepted=hardware.submit(p);decodeNs+=System.nanoTime()-begin;decodeCalls++;
+            if(!accepted)return;
+            hardwareQueue.remove();hardwareBytes-=p.data().length;pictures++;lastPicture=now();
+            try{send(1,HpFeedback.ack(offer.ssrc[1],p.don()));}catch(Exception e){throw new HardwareFailure(e);}
+        }
     }
     private void feedback(long time)throws Exception{
         if(time-lastRate>=50){lastRate=time;send(1,HpFeedback.rate(offer.ssrc[1],pictures,time-lastPacket,packets));}
