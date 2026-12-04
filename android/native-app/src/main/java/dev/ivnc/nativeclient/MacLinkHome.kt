@@ -28,6 +28,11 @@ class MacLinkHome(context: Context, private val action: (String) -> Unit, privat
     private var settings by mutableStateOf(false)
     private var editing by mutableStateOf(false)
     private var busy by mutableStateOf(false)
+    private var padW=0; private var padH=0; private var remoteW=0; private var remoteH=0
+    private var baseW by mutableIntStateOf(1920); private var baseH by mutableIntStateOf(1080)
+    private var scale by mutableFloatStateOf(100f)
+    fun setDisplayBases(pw:Int,ph:Int,rw:Int,rh:Int){padW=pw;padH=ph;remoteW=rw;remoteH=rh}
+    private fun base(w:Int,h:Int){baseW=w;baseH=h;scale=100f;draftW=w.toString();draftH=h.toString();error=false}
     private var address by mutableStateOf("")
     private var port by mutableStateOf("5900")
     private var username by mutableStateOf("")
@@ -62,7 +67,7 @@ class MacLinkHome(context: Context, private val action: (String) -> Unit, privat
                         Column(Modifier.widthIn(max = 900.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text(if(editing) tr("Device configuration","设备配置") else if(settings) tr("Display & performance","显示与性能") else "MacLink", fontSize = 25.sp)
-                                TextButton(onClick = { if(editing) {closeEditor();action("cancel-edit")} else if(settings) settings=false else action("settings") }) { Text(if(editing||settings) tr("Back","返回") else tr("Settings","设置")) }
+                                TextButton(enabled=!busy,onClick = { if(editing) {closeEditor();action("cancel-edit")} else if(settings) settings=false else action("settings") }) { Text(if(editing||settings) tr("Back","返回") else tr("Settings","设置")) }
                             }
                             if(busy) Connecting() else if(editing) Editor() else if(settings) Settings() else Home()
                         }
@@ -72,7 +77,7 @@ class MacLinkHome(context: Context, private val action: (String) -> Unit, privat
         }
     }
     fun update(device: String, message: String, hasDevice: Boolean) { this.device=device; this.message=message; this.hasDevice=hasDevice }
-    fun openSettings(w: Int,h: Int,rate: Int,enabled: Boolean) { draftW=w.toString();draftH=h.toString();hz=rate;hud=enabled;error=false;settings=true }
+    fun openSettings(w: Int,h: Int,rate: Int,enabled: Boolean) { base(w,h);hz=rate;hud=enabled;error=false;settings=true }
     fun back(): Boolean { if(busy){action("cancel-connect");return true};if(editing){closeEditor();action("cancel-edit");return true};if(!settings)return false;settings=false;return true }
     @Composable private fun Connecting(){
         Surface(shape=RoundedCornerShape(22.dp),color=card){
@@ -128,13 +133,19 @@ class MacLinkHome(context: Context, private val action: (String) -> Unit, privat
                 Text(tr("Applies to next connection","下次连接生效"),color=muted)
                 Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                     listOf(1920 to 1080,1920 to 1280,2560 to 1600).forEachIndexed { i,p ->
-                        FilterChip(selected=draftW==p.first.toString()&&draftH==p.second.toString(),onClick={draftW=p.first.toString();draftH=p.second.toString()},label={Text(listOf("16:9","3:2","16:10")[i])},modifier=Modifier.weight(1f))
+                        FilterChip(selected=draftW==p.first.toString()&&draftH==p.second.toString(),onClick={base(p.first,p.second)},label={Text(listOf("16:9","3:2","16:10")[i])},modifier=Modifier.weight(1f))
                     }
                 }
                 Row(horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                     OutlinedTextField(draftW,{draftW=it;error=false},label={Text(tr("Width","宽度"))},modifier=Modifier.weight(1f),singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number))
                     OutlinedTextField(draftH,{draftH=it;error=false},label={Text(tr("Height","高度"))},modifier=Modifier.weight(1f),singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number))
                 }
+                if(padW>0&&padH>0) OutlinedButton(onClick={base(padW,padH)},modifier=Modifier.fillMaxWidth()){Text(tr("Pad screen","本机屏幕")+" · $padW × $padH")}
+                if(remoteW>0&&remoteH>0) OutlinedButton(onClick={base(remoteW,remoteH)},modifier=Modifier.fillMaxWidth()){Text(tr("Remote desktop","远程桌面")+" · $remoteW × $remoteH")}
+                OutlinedButton(onClick={val w=draftW.toIntOrNull();val h=draftH.toIntOrNull();if(w!=null&&h!=null&&w in 640..4096&&h in 480..4096&&w.toLong()*h<=8388608L)base(w,h) else error=true},modifier=Modifier.fillMaxWidth()){Text(tr("Use entered size as base","使用输入尺寸作为缩放基准"))}
+                Text(tr("Scale","缩放")+" · "+scale.toInt()+"%")
+                Slider(value=scale,onValueChange={scale=it;draftW=(kotlin.math.round(baseW*it/200f).toInt()*2).toString();draftH=(kotlin.math.round(baseH*it/200f).toInt()*2).toString();error=false},valueRange=50f..200f)
+                TextButton(onClick={base(1920,1080);hz=60}){Text(tr("Restore defaults","恢复默认"))}
                 Text(tr("Refresh rate","刷新率"),fontSize=20.sp)
                 Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                     listOf(30,60,120).forEach { rate -> FilterChip(selected=hz==rate,onClick={hz=rate},label={Text("$rate Hz")},modifier=Modifier.weight(1f)) }
