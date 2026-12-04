@@ -46,8 +46,9 @@ final class HpOffer implements AutoCloseable {
         int logicalHeight(){return hiDpi?height/2:height;}
         DisplayRequest{if(hiDpi&&(width%2!=0||height%2!=0||width>3840||height>2160))throw new IllegalArgumentException("HiDPI dimensions");if(width<640||height<480||width>4096||height>4096||(long)width*height>8388608||(hz!=30&&hz!=60&&hz!=120))throw new IllegalArgumentException("HP display request");}
     }
+    static volatile int retinaLayout=0;
     static volatile DisplayRequest displayRequest=new DisplayRequest(1920,1080,60);
     static byte[] virtualDisplay(){DisplayRequest d=displayRequest;return virtualDisplay(d);}
-    static byte[] virtualDisplay(DisplayRequest d){ByteBuffer b=ByteBuffer.allocate(196);b.put((byte)29).put((byte)0).putShort((short)192).putShort((short)1).putShort((short)1).putInt(0);b.putShort((short)184);b.put("Screen Sharing Virtual Display".getBytes(java.nio.charset.StandardCharsets.US_ASCII));b.position(142);b.putFloat(d.width()*25.4f/132).putFloat(d.height()*25.4f/132).putInt(7680).putInt(4320);b.position(164);b.putShort((short)7).putShort((short)1);b.putInt(d.logicalWidth()).putInt(d.logicalHeight()).putInt(d.width()).putInt(d.height()).putDouble(d.hz()).putInt(0);return b.array();}
+    static byte[] virtualDisplay(DisplayRequest d){ByteBuffer b=ByteBuffer.allocate(196);b.put((byte)29).put((byte)0).putShort((short)192).putShort((short)1).putShort((short)1).putInt(0);b.putShort((short)184);b.put("Screen Sharing Virtual Display".getBytes(java.nio.charset.StandardCharsets.US_ASCII));b.position(142);b.putFloat(d.width()*25.4f/132).putFloat(d.height()*25.4f/132).putInt(7680).putInt(4320);b.position(164);b.putShort((short)7).putShort((short)1);int layout=d.hiDpi()?retinaLayout:0;int aw=layout==1||layout==2?d.width():d.logicalWidth(),ah=layout==1||layout==2?d.height():d.logicalHeight();int bw=layout==1?d.logicalWidth():d.width(),bh=layout==1?d.logicalHeight():d.height();b.putInt(aw).putInt(ah).putInt(bw).putInt(bh).putDouble(d.hz()).putInt(0);return b.array();}
     @Override public void close(){for(byte[] key:keys)java.util.Arrays.fill(key,(byte)0);java.util.Arrays.fill(session,(byte)0);}
 }
