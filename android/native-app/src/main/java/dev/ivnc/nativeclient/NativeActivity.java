@@ -47,7 +47,7 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
     private String tr(String en,String cn){return zh()?cn:en;}
     private android.graphics.drawable.GradientDrawable rounded(int color,int radius){android.graphics.drawable.GradientDrawable d=new android.graphics.drawable.GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));return d;}
     private TextView homeText(String value,int size,int color){TextView t=new TextView(this);t.setText(value);t.setTextSize(size);t.setTextColor(color);return t;}
-    private void showHome(){if(home==null||synthetic)return;ConnectionProfile p=saved.profile();homeDevice.setText(p==null?tr("No saved Mac","尚未保存 Mac"):tr("Saved Mac","已保存的 Mac")+" · "+(p.highPerformance?tr("High Performance","高性能模式"):p.enhanced?tr("Standard","标准模式"):tr("Compatibility","兼容模式")));homeConnect.setText(p==null?getString(R.string.maclink_add):getString(R.string.maclink_connect));home.setVisibility(View.VISIBLE);}
+    private void showHome(){if(home==null||synthetic)return;ConnectionProfile p=saved.profile();homeDevice.setText(p==null?tr("No saved Mac","尚未保存 Mac"):tr("Saved Mac","已保存的 Mac")+" · "+p.host+":"+p.port+"\n"+p.username+" · "+(p.highPerformance?tr("High Performance","高性能模式"):p.enhanced?tr("Standard","标准模式"):tr("Compatibility","兼容模式")));homeConnect.setText(p==null?getString(R.string.maclink_add):getString(R.string.maclink_connect));home.setVisibility(View.VISIBLE);}
     private ConnectionProfile selectedDevice;
     private void loadDevice(ConnectionProfile p){
         selectedDevice=p;
@@ -269,6 +269,13 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
         else status.setText(value);
         refreshHud();
     }
+    private void quickReconnect(){
+        ConnectionProfile p=connection.profile();
+        if(p==null){android.widget.Toast.makeText(this,tr("Connect first","请先连接设备"),android.widget.Toast.LENGTH_SHORT).show();return;}
+        offline();haveFramebuffer=false;viewport.reset();hideHome();errorShown=false;
+        status.setText(tr("Reconnecting with display settings…","正在应用显示设置并重新连接…"));status.setVisibility(View.VISIBLE);
+        connection.connect(new ConnectionProfile(p.host,p.port,p.username,p.password,p.enhanced,pipeline.isChecked(),p.remember,p.highPerformance));
+    }
     private void viewerAction(String action){
         switch(action){
             case "input-mode":trackpad.setDirect(!trackpad.direct());touchActive=false;break;
@@ -276,7 +283,13 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
             case "drag-lock":
                 if(connected)trackpad.setDragLocked(!trackpad.dragLocked());else android.widget.Toast.makeText(this,getString(R.string.ml_connect_first),android.widget.Toast.LENGTH_SHORT).show();break;
             case "connection":trackpad.cancel();keyboardDock.hide();connectionDialog();break;
-            case "refresh":connection.input(NativeRfb::refresh);break;
+            case "refresh":if(connection.profile()!=null&&connection.profile().highPerformance&&!HpOffer.displayRequest.equals(activeRequest))quickReconnect();else connection.input(NativeRfb::refresh);break;
+            case "reconnect":quickReconnect();break;
+            case "save-device":{
+                ConnectionProfile p=connection.profile();if(!connected||!screenReady||p==null){android.widget.Toast.makeText(this,tr("Connect first","请先连接设备"),android.widget.Toast.LENGTH_SHORT).show();break;}
+                ConnectionProfile stored=new ConnectionProfile(p.host,p.port,p.username,p.password,p.enhanced,pipeline.isChecked(),true,p.highPerformance);
+                saved.save(stored,ok->{if(ok){remember.setChecked(true);password.setHint(getString(R.string.ml_saved_password));}android.widget.Toast.makeText(this,ok?tr("Device and credentials saved","设备及账号密码已安全保存"):getString(R.string.ml_save_failed),android.widget.Toast.LENGTH_SHORT).show();});break;
+            }
             case "clipboard-get":clipboard.request();break;
             case "clipboard-send":clipboard.phone(true);break;
             case "display-settings":{
@@ -320,7 +333,10 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
                 dialog.setOnShowListener(v->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button->{
                     try{HpOffer.DisplayRequest request=new HpOffer.DisplayRequest(Integer.parseInt(w.getText().toString()),Integer.parseInt(h.getText().toString()),rate.getSelectedItemPosition()==2?120:rate.getSelectedItemPosition()==1?30:60);
                         HpOffer.displayRequest=request;getSharedPreferences("maclink-display",0).edit().putInt("width",request.width()).putInt("height",request.height()).putInt("hz",request.hz()).apply();
-                        dialog.dismiss();android.widget.Toast.makeText(this,tr("Requested on next HPSS connection; Mac may negotiate another size","下次 HPSS 连接请求生效，Mac 可能协商其他尺寸"),android.widget.Toast.LENGTH_LONG).show();
+                        dialog.dismiss();
+                        if(connected&&screenReady&&connection.profile()!=null&&connection.profile().highPerformance&&!request.equals(activeRequest)){
+                            new AlertDialog.Builder(this).setTitle(tr("Apply display settings","应用显示设置")).setMessage(tr("Reconnect now using the current Mac credentials?","使用当前 Mac 的账号密码快速重连并应用新分辨率和刷新率？")).setPositiveButton(tr("Reconnect now","立即重连"),(d,which)->quickReconnect()).setNegativeButton(tr("Later","稍后"),null).show();
+                        }else android.widget.Toast.makeText(this,tr("Saved for the next HPSS connection","已保存，下次 HPSS 连接生效"),android.widget.Toast.LENGTH_SHORT).show();
                     }catch(IllegalArgumentException invalid){w.setError(tr("Invalid dimensions","分辨率超出允许范围"));}
                 }));dialog.show();break;
             }
