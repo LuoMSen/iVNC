@@ -133,7 +133,9 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
     private final Runnable hudTick=new Runnable(){public void run(){refreshHud();if(performancePanel!=null)performancePanel.refresh();hudHandler.postDelayed(this,1000);}};
     private boolean hudEnabled;
     private HpOffer.DisplayRequest activeRequest;
+    private void updateScreenAwake(){if(resumed&&connected&&screenReady)getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);else getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);}
     private void refreshHud(){
+        updateScreenAwake();
         if(performanceHud==null)return;
         boolean visible=hudEnabled&&connected&&screenReady;
         performanceHud.update(visible,visible?performancePanel.hud(width,height,activeRequest,getDisplay()==null?0:getDisplay().getRefreshRate(),connection.profile()!=null&&connection.profile().highPerformance)+(getDisplay()==null?"":"\n"+tr("Pad pixels","平板像素")+"  "+getDisplay().getMode().getPhysicalWidth()+" × "+getDisplay().getMode().getPhysicalHeight())+"\n"+tr("Viewport scale","画面缩放")+"  "+String.format(java.util.Locale.ROOT,"%.3f×",viewport.scale()):"");
@@ -491,11 +493,12 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
     }
     private void stop(){if(keyboardDock!=null)keyboardDock.hide();offline();connection.disconnect();saved.autoResume(false);if(composeHome!=null){composeHome.setConnecting(false);composeHome.closeEditor();}showHome();if(homeMessage!=null)homeMessage.setText("");}
     @Override public void onSurfaceTextureAvailable(SurfaceTexture value,int width,int height){surface=new Surface(value);fit();connection.surface(surface);}
-    @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture value){offline();connection.surface(null);surface=null;return true;}
+    @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture value){debugLog.add("status","Texture surface destroyed");offline();connection.surface(null);surface=null;return true;}
     @Override public void onSurfaceTextureSizeChanged(SurfaceTexture value,int width,int height){fit();}
     @Override public void onSurfaceTextureUpdated(SurfaceTexture value){}
     @Override public void onWindowFocusChanged(boolean focused){super.onWindowFocusChanged(focused);if(focused)ViewerControls.immersive(this);else {releaseMouse();if(trackpad!=null)trackpad.cancel();touchActive=false;if(keyboardDock!=null)keyboardDock.stopRepeating();}if(clipboard!=null)clipboard.focus(focused&&resumed);}
-    @Override protected void onResume(){super.onResume();hudHandler.removeCallbacks(hudTick);hudHandler.post(hudTick);resumed=true;clipboard.focus(hasWindowFocus());connection.foreground(true);}
-    @Override protected void onPause(){hudHandler.removeCallbacks(hudTick);resumed=false;clipboard.focus(false);offline();connection.foreground(false);super.onPause();}
+    @Override protected void onResume(){super.onResume();hudHandler.removeCallbacks(hudTick);hudHandler.post(hudTick);resumed=true;clipboard.focus(hasWindowFocus());connection.foreground(true);updateScreenAwake();}
+    @Override protected void onPause(){hudHandler.removeCallbacks(hudTick);resumed=false;clipboard.focus(false);releaseMouse();if(trackpad!=null)trackpad.cancel();touchActive=false;if(keyboardDock!=null)keyboardDock.stopRepeating();super.onPause();}
+    @Override protected void onStop(){debugLog.add("status","Activity stopped; suspending connection");offline();connection.foreground(false);getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);super.onStop();}
     @Override protected void onDestroy(){hudHandler.removeCallbacks(hudTick);if(performancePanel!=null)performancePanel.close();connection.close();saved.close();super.onDestroy();}
 }
