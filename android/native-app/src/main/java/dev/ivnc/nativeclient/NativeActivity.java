@@ -133,9 +133,28 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
     private final Runnable hudTick=new Runnable(){public void run(){refreshHud();if(performancePanel!=null)performancePanel.refresh();hudHandler.postDelayed(this,1000);}};
     private boolean hudEnabled;
     private HpOffer.DisplayRequest activeRequest;
+    private int requestedModeId=-1;
+    private void updateDisplayMode(){
+        android.view.Display display=getDisplay();
+        if(display==null)return;
+        int target=resumed&&connected&&activeRequest!=null&&connection.profile()!=null&&connection.profile().highPerformance?activeRequest.hz():0;
+        int modeId=0;
+        if(target>0){
+            android.view.Display.Mode current=display.getMode(),best=null;
+            for(android.view.Display.Mode mode:display.getSupportedModes()){
+                if(mode.getPhysicalWidth()!=current.getPhysicalWidth()||mode.getPhysicalHeight()!=current.getPhysicalHeight())continue;
+                if(best==null||Math.abs(mode.getRefreshRate()-target)<Math.abs(best.getRefreshRate()-target))best=mode;
+            }
+            if(best!=null)modeId=best.getModeId();
+        }
+        if(requestedModeId!=modeId){
+            android.view.WindowManager.LayoutParams params=getWindow().getAttributes();
+            params.preferredDisplayModeId=modeId;getWindow().setAttributes(params);requestedModeId=modeId;
+        }
+    }
     private void updateScreenAwake(){if(resumed&&connected&&screenReady)getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);else getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);}
     private void refreshHud(){
-        updateScreenAwake();
+        updateScreenAwake();updateDisplayMode();
         if(performanceHud==null)return;
         boolean visible=hudEnabled&&connected&&screenReady;
         performanceHud.update(visible,visible?performancePanel.hud(width,height,activeRequest,getDisplay()==null?0:getDisplay().getRefreshRate(),connection.profile()!=null&&connection.profile().highPerformance)+(getDisplay()==null?"":"\n"+tr("Pad pixels","平板像素")+"  "+getDisplay().getMode().getPhysicalWidth()+" × "+getDisplay().getMode().getPhysicalHeight())+"\n"+tr("Viewport scale","画面缩放")+"  "+String.format(java.util.Locale.ROOT,"%.3f×",viewport.scale()):"");
@@ -505,7 +524,7 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
     @Override public void onSurfaceTextureUpdated(SurfaceTexture value){}
     @Override public void onWindowFocusChanged(boolean focused){super.onWindowFocusChanged(focused);if(focused)ViewerControls.immersive(this);else {releaseMouse();if(trackpad!=null)trackpad.cancel();touchActive=false;if(keyboardDock!=null)keyboardDock.stopRepeating();}if(clipboard!=null)clipboard.focus(focused&&resumed);}
     @Override protected void onResume(){super.onResume();hudHandler.removeCallbacks(hudTick);hudHandler.post(hudTick);resumed=true;clipboard.focus(hasWindowFocus());connection.foreground(true);updateScreenAwake();}
-    @Override protected void onPause(){hudHandler.removeCallbacks(hudTick);resumed=false;clipboard.focus(false);releaseMouse();if(trackpad!=null)trackpad.cancel();touchActive=false;if(keyboardDock!=null)keyboardDock.stopRepeating();super.onPause();}
+    @Override protected void onPause(){hudHandler.removeCallbacks(hudTick);resumed=false;updateDisplayMode();clipboard.focus(false);releaseMouse();if(trackpad!=null)trackpad.cancel();touchActive=false;if(keyboardDock!=null)keyboardDock.stopRepeating();super.onPause();}
     @Override protected void onStop(){debugLog.add("status","Activity stopped; suspending connection");offline();connection.foreground(false);getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);super.onStop();}
     @Override protected void onDestroy(){hudHandler.removeCallbacks(hudTick);if(performancePanel!=null)performancePanel.close();connection.close();saved.close();super.onDestroy();}
 }
