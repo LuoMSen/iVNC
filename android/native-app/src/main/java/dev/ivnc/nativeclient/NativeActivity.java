@@ -17,7 +17,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 /** Experimental Standard-mode path; kept separate from the working HP client. */
-public final class NativeActivity extends Activity implements TextureView.SurfaceTextureListener {
+public final class NativeActivity extends androidx.activity.ComponentActivity implements TextureView.SurfaceTextureListener {
     private NativeConnection connection;
     private SavedConnection saved;
     private ClipboardSync clipboard;
@@ -38,16 +38,18 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
     private static final long CURSOR_ECHO_GRACE_MS=150;
     private Surface surface;
     private TextView status;
-    private LinearLayout home;
-    private TextView homeDevice,homeMessage;
-    private LinearLayout homeCard;
-    private Button homeConnect;
+    private FrameLayout home;
+    private MacLinkHome composeHome;
+    private TextView homeMessage;
+    
+    
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     private boolean zh(){return getResources().getConfiguration().getLocales().get(0).getLanguage().equals("zh");}
     private String tr(String en,String cn){return zh()?cn:en;}
     private android.graphics.drawable.GradientDrawable rounded(int color,int radius){android.graphics.drawable.GradientDrawable d=new android.graphics.drawable.GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));return d;}
     private TextView homeText(String value,int size,int color){TextView t=new TextView(this);t.setText(value);t.setTextSize(size);t.setTextColor(color);return t;}
-    private void showHome(){if(home==null||synthetic)return;ConnectionProfile p=saved.profile();homeDevice.setText(p==null?tr("No saved Mac","尚未保存 Mac"):tr("Saved Mac","已保存的 Mac")+" · "+p.host+":"+p.port+"\n"+p.username+" · "+(p.highPerformance?tr("High Performance","高性能模式"):p.enhanced?tr("Standard","标准模式"):tr("Compatibility","兼容模式")));homeConnect.setText(p==null?getString(R.string.maclink_add):getString(R.string.maclink_connect));home.setVisibility(View.VISIBLE);}
+    private void showHome(){if(home==null||synthetic)return;syncHome();home.setVisibility(View.VISIBLE);}
+    private void syncHome(){if(composeHome==null)return;ConnectionProfile p=saved.profile();composeHome.update(p==null?tr("No saved Mac","尚未保存 Mac"):p.host+":"+p.port+"\n"+p.username+" · "+(p.highPerformance?"HPSS · FFmpeg":p.enhanced?"Standard":"Compatibility"),homeMessage.getText().toString(),p!=null);}
     private ConnectionProfile selectedDevice;
     private void loadDevice(ConnectionProfile p){
         selectedDevice=p;
@@ -71,18 +73,32 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
     }
     private void hideHome(){if(home!=null){home.setVisibility(View.GONE);homeMessage.setText("");}}
     private void createHome(FrameLayout root){
-        home=new LinearLayout(this);home.setOrientation(LinearLayout.VERTICAL);home.setGravity(android.view.Gravity.CENTER);home.setPadding(dp(24),dp(24),dp(24),dp(24));home.setBackgroundColor(getColor(R.color.maclink_home));home.setClickable(true);
-        LinearLayout card=new LinearLayout(this);homeCard=card;card.setOrientation(LinearLayout.VERTICAL);card.setPadding(dp(24),dp(24),dp(24),dp(24));card.setBackground(rounded(getColor(R.color.maclink_card),16));
-        FrameLayout.LayoutParams overlay=new FrameLayout.LayoutParams(-1,-1);root.addView(home,overlay);
-        int cardWidth=Math.min(dp(440),getResources().getDisplayMetrics().widthPixels-dp(48));home.addView(card,new LinearLayout.LayoutParams(Math.max(dp(160),cardWidth),-2));
-        home.addOnLayoutChangeListener((v,l,t,right,b,ol,ot,or,ob)->{int available=Math.max(1,right-l-dp(48));int target=Math.min(dp(440),available);android.view.ViewGroup.LayoutParams params=homeCard.getLayoutParams();if(params.width!=target){params.width=target;homeCard.setLayoutParams(params);}});
-        card.addView(homeText(getString(R.string.app_name),28,getColor(R.color.maclink_text)));TextView subtitle=homeText(tr("Local Mac screen sharing","局域网 · Mac 原生屏幕共享"),14,getColor(R.color.maclink_muted));subtitle.setPadding(0,dp(8),0,dp(24));card.addView(subtitle);
-        homeDevice=homeText("",18,getColor(R.color.maclink_text));card.addView(homeDevice);homeMessage=homeText("",14,getColor(R.color.maclink_muted));homeMessage.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);card.addView(homeMessage);homeConnect=new Button(this);homeConnect.setAllCaps(false);homeConnect.setTextColor(0xffffffff);homeConnect.setBackground(rounded(0xff3679e8,12));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(52));lp.topMargin=dp(20);card.addView(homeConnect,lp);
-        homeConnect.setOnClickListener(v->{selectedDevice=null;ConnectionProfile p=saved.profile();if(p==null){connectionDialog();return;}host.setText(p.host);port.setText(String.valueOf(p.port));user.setText(p.username);password.setText("");compatibility.setChecked(!p.enhanced);highPerformance.setChecked(p.highPerformance);pipeline.setChecked(p.pipeline);remember.setChecked(true);connect();});
-        Button devices=new Button(this);devices.setAllCaps(false);devices.setText(tr("Saved Macs","已保存的 Mac"));devices.setOnClickListener(v->deviceList());card.addView(devices,new LinearLayout.LayoutParams(-1,dp(48)));
-        Button discover=new Button(this);discover.setAllCaps(false);discover.setText(tr("Discover Mac","发现 Mac"));discover.setOnClickListener(v->MacDiscovery.show(this,(address,number)->{selectedDevice=null;host.setText(address);port.setText(String.valueOf(number));user.setText("");password.setText("");password.setHint(getString(R.string.ml_mac_password));connectionDialog();}));card.addView(discover,new LinearLayout.LayoutParams(-1,dp(48)));
-        Button performance=new Button(this);performance.setAllCaps(false);performance.setText(tr("Display & performance","显示与性能"));performance.setOnClickListener(v->performanceSettings());card.addView(performance,new LinearLayout.LayoutParams(-1,dp(48)));
-        Button edit=new Button(this);edit.setAllCaps(false);edit.setText(R.string.maclink_settings);edit.setOnClickListener(v->connectionDialog());card.addView(edit,new LinearLayout.LayoutParams(-1,dp(48)));home.setVisibility(View.GONE);
+        home=new FrameLayout(this);home.setClickable(true);
+        homeMessage=new TextView(this);
+        homeMessage.addTextChangedListener(new android.text.TextWatcher(){
+            public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+            public void onTextChanged(CharSequence s,int start,int before,int count){syncHome();}
+            public void afterTextChanged(android.text.Editable s){}
+        });
+        composeHome=new MacLinkHome(this,action->{
+            switch(action){
+                case "connect":selectedDevice=null;ConnectionProfile p=saved.profile();if(p==null)connectionDialog();else{loadDevice(p);connect();}break;
+                case "edit":connectionDialog();break;
+                case "devices":deviceList();break;
+                case "discover":MacDiscovery.show(this,(address,number)->{selectedDevice=null;host.setText(address);port.setText(String.valueOf(number));user.setText("");password.setText("");password.setHint(getString(R.string.ml_mac_password));connectionDialog();});break;
+                case "settings":HpOffer.DisplayRequest current=HpOffer.displayRequest;composeHome.openSettings(current.width(),current.height(),current.hz(),hudEnabled);break;
+            }
+            return kotlin.Unit.INSTANCE;
+        },(w,h,hz,enabled)->{
+            HpOffer.displayRequest=new HpOffer.DisplayRequest(w,h,hz);
+            getSharedPreferences("maclink-display",0).edit().putInt("width",w).putInt("height",h).putInt("hz",hz).apply();
+            hudEnabled=enabled;getSharedPreferences("maclink-video",0).edit().putBoolean("live-hud",enabled).apply();refreshHud();
+            return kotlin.Unit.INSTANCE;
+        });
+        home.addView(composeHome.getView(),new FrameLayout.LayoutParams(-1,-1));root.addView(home,new FrameLayout.LayoutParams(-1,-1));home.setVisibility(View.GONE);
+        getOnBackPressedDispatcher().addCallback(this,new androidx.activity.OnBackPressedCallback(true){
+            @Override public void handleOnBackPressed(){if(home.getVisibility()==View.VISIBLE&&composeHome.back())return;setEnabled(false);try{getOnBackPressedDispatcher().onBackPressed();}finally{setEnabled(true);}}
+        });
     }
     private DebugLog debugLog;
     private AlertDialog debugDialog,connectionPanel;
