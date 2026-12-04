@@ -1,0 +1,53 @@
+package dev.ivnc.nativeclient;
+
+import android.media.MediaCodec;
+import android.media.MediaFormat;
+import android.media.AudioFormat;
+import java.nio.ByteBuffer;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
+
+/** PT 101 raw AAC-ELD-SBR, protocol parameters documented by iShareScreen.
+ * https://github.com/renegadelink/iShareScreen/blob/main/src/isharescreen/proxy/media/aac_eld.py
+ * Independent Android implementation; device codec compatibility is experimental.
+ */
+final class HpAudioDecoder implements AutoCloseable {
+    private final ArrayBlockingQueue<byte[]> queue=new ArrayBlockingQueue<>(8);
+    private volatile boolean running=true;
+    private final Thread worker;
+    private final Consumer<String> status;
+    HpAudioDecoder(Consumer<String> status){
+        this.status=status;worker=new Thread(this::decode,"maclink-aac");worker.start();
+    }
+    void offer(byte[] au){if(running&&au.length>0&&au.length<=4096){if(!queue.offer(au)){queue.poll();queue.offer(au);}}}
+    private void decode(){
+        MediaCodec codec=null;HpAudioOutput output=null;
+        try{
+            MediaFormat format=MediaFormat.createAudioFormat("audio/mp4a-latm",48000,2);
+            format.setInteger(MediaFormat.KEY_AAC_PROFILE,39);
+            format.setByteBuffer("csd-0",ByteBuffer.wrap(new byte[]{(byte)0xf8,(byte)0xe6,0x51,0x32,(byte)0xe0,0}));
+            format.setInteger(MediaFormat.KEY_PCM_ENCODING,AudioFormat.ENCODING_PCM_16BIT);
+            codec=MediaCodec.createDecoderByType("audio/mp4a-latm");codec.configure(format,null,null,0);codec.start();
+            status.accept("HP audio decoder started: "+codec.getName());
+            MediaCodec.BufferInfo info=new MediaCodec.BufferInfo();byte[] pending=null;long pts=0;boolean reported=false;
+            while(running){
+                if(pending==null)pending=queue.poll(5,TimeUnit.MILLISECONDS);
+                if(pending!=null){int i=codec.dequeueInputBuffer(0);if(i>=0){ByteBuffer b=codec.getInputBuffer(i);if(b==null||b.capacity()<pending.length)throw new IllegalStateException("audio input capacity");b.clear();b.put(pending);codec.queueInputBuffer(i,0,pending.length,pts,0);pts+=20000;pending=null;}}
+                for(int n=0;n<8;n++){
+                    int i=codec.dequeueOutputBuffer(info,0);
+                    if(i==MediaCodec.INFO_OUTPUT_FORMAT_CHANGED){
+                        MediaFormat f=codec.getOutputFormat();
+                        int encoding=f.containsKey(MediaFormat.KEY_PCM_ENCODING)?f.getInteger(MediaFormat.KEY_PCM_ENCODING):AudioFormat.ENCODING_PCM_16BIT;
+                        if(encoding!=AudioFormat.ENCODING_PCM_16BIT)throw new IllegalStateException("audio PCM format");
+                        if(output!=null)output.close();output=new HpAudioOutput(f.getInteger(MediaFormat.KEY_SAMPLE_RATE),f.getInteger(MediaFormat.KEY_CHANNEL_COUNT));
+                    }else if(i>=0){
+                        try{ByteBuffer b=codec.getOutputBuffer(i);if(output!=null&&b!=null&&info.size>0&&info.size<=65536){byte[] pcm=new byte[info.size];b.position(info.offset);b.limit(info.offset+info.size);b.get(pcm);if(output.offer(pcm)&&!reported){reported=true;status.accept("HP audio PCM queued");}}}finally{codec.releaseOutputBuffer(i,false);}
+                    }else break;
+                }
+            }
+        }catch(InterruptedException ignored){}catch(Exception|LinkageError e){if(running)status.accept("HP audio unavailable: "+e.getClass().getSimpleName());}
+        finally{running=false;queue.clear();if(output!=null)output.close();if(codec!=null){try{codec.stop();}catch(RuntimeException ignored){}try{codec.release();}catch(RuntimeException ignored){}}}
+    }
+    @Override public void close(){running=false;queue.clear();worker.interrupt();}
+}
