@@ -1,6 +1,8 @@
 package dev.ivnc.nativeclient
 
 import androidx.activity.ComponentActivity
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -18,6 +20,7 @@ import androidx.compose.ui.unit.sp
 object MacLinkInputSettings {
     @JvmStatic fun show(activity:ComponentActivity,pointer:java.util.function.BiConsumer<Int,Boolean>, scrolling:java.util.function.IntConsumer){
         val prefs=activity.getSharedPreferences("viewer-input",0)
+        if(activity.isFinishing||activity.isDestroyed)return
         val zh=activity.resources.configuration.locales[0].language=="zh"
         fun tr(en:String,cn:String)=if(zh)cn else en
         val host=androidx.activity.ComponentDialog(activity)
@@ -47,9 +50,12 @@ object MacLinkInputSettings {
                 }
             }
         }
+        val observer=object:DefaultLifecycleObserver{override fun onDestroy(owner:LifecycleOwner){host.dismiss()}}
+        activity.lifecycle.addObserver(observer)
+        host.setOnDismissListener{activity.lifecycle.removeObserver(observer)}
         host.setContentView(view)
         host.window?.setBackgroundDrawableResource(android.R.color.transparent)
         host.show()
-        host.window?.setLayout(minOf((480*activity.resources.displayMetrics.density).toInt(),activity.resources.displayMetrics.widthPixels-(32*activity.resources.displayMetrics.density).toInt()),-2)
+        host.window?.setLayout(minOf((480*activity.resources.displayMetrics.density).toInt(),(activity.resources.displayMetrics.widthPixels-(32*activity.resources.displayMetrics.density).toInt()).coerceAtLeast(1)),-2)
     }
 }
