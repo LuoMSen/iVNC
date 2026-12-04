@@ -40,6 +40,7 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
     private TextView status;
     private FrameLayout home;
     private MacLinkHome composeHome;
+    private MacLinkViewer composeViewer;
     private TextView homeMessage;
     
     
@@ -104,7 +105,7 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
         });
         home.addView(composeHome.getView(),new FrameLayout.LayoutParams(-1,-1));root.addView(home,new FrameLayout.LayoutParams(-1,-1));home.setVisibility(View.GONE);
         getOnBackPressedDispatcher().addCallback(this,new androidx.activity.OnBackPressedCallback(true){
-            @Override public void handleOnBackPressed(){if(home.getVisibility()==View.VISIBLE&&composeHome.back())return;setEnabled(false);try{getOnBackPressedDispatcher().onBackPressed();}finally{setEnabled(true);}}
+            @Override public void handleOnBackPressed(){if(home.getVisibility()==View.VISIBLE&&composeHome.back())return;if(composeViewer!=null&&composeViewer.back())return;setEnabled(false);try{getOnBackPressedDispatcher().onBackPressed();}finally{setEnabled(true);}}
         });
     }
     private DebugLog debugLog;
@@ -159,7 +160,8 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
             connection.input(handle->NativeRfb.pipeline(handle,enabled));
             debugLog.add("status","Update request pipeline "+(enabled?"enabled":"disabled")+" for subsequent updates");
         });
-        ViewerControls.attach(this,root,()->(connected?tr("Connected","已连接"):tr("Disconnected","未连接"))+" · "+(connection.profile()!=null&&connection.profile().highPerformance?"HPSS · ":"")+Math.round(viewport.zoom()*100)+"%",pipeline::isChecked,()->trackpad!=null&&trackpad.dragLocked(),()->trackpad!=null&&trackpad.direct(),()->keyboardReserved,this::viewerAction);
+        if(synthetic)ViewerControls.attach(this,root,()->(connected?tr("Connected","已连接"):tr("Disconnected","未连接"))+" · "+(connection.profile()!=null&&connection.profile().highPerformance?"HPSS · ":"")+Math.round(viewport.zoom()*100)+"%",pipeline::isChecked,()->trackpad!=null&&trackpad.dragLocked(),()->trackpad!=null&&trackpad.direct(),()->keyboardReserved,this::viewerAction);
+        else composeViewer=new MacLinkViewer(this,root,()->(connected?tr("Connected","已连接"):tr("Disconnected","未连接"))+" · "+(connection.profile()!=null&&connection.profile().highPerformance?"HPSS · ":"")+Math.round(viewport.zoom()*100)+"%",pipeline::isChecked,()->trackpad!=null&&trackpad.dragLocked(),()->trackpad!=null&&trackpad.direct(),()->keyboardReserved,this::viewerAction);
         trackpad=new NativeTrackpad(getResources().getDisplayMetrics().density,new NativeTrackpad.Output(){
             public void move(float dx,float dy){
                 float scale=Math.max(.01f,viewport.scale());
@@ -178,7 +180,7 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
         keyboardDock=new KeyboardDock(this,root,new NativeKeyboard(events->{
             return connected&&connection.keys(events);
         }),bottom->{
-            keyboardReserved=Math.min(bottom,Math.max(0,root.getHeight()-(int)(72*getResources().getDisplayMetrics().density)));ViewerControls.reserved(root,keyboardReserved);
+            keyboardReserved=Math.min(bottom,Math.max(0,root.getHeight()-(int)(72*getResources().getDisplayMetrics().density)));if(composeViewer!=null)composeViewer.layout();else ViewerControls.reserved(root,keyboardReserved);
             int margin=keyboardReserved;
             for(View viewer:new View[]{texture,cursor}){FrameLayout.LayoutParams layout=(FrameLayout.LayoutParams)viewer.getLayoutParams();if(layout.bottomMargin!=margin){layout.bottomMargin=margin;viewer.setLayoutParams(layout);}}
         });
@@ -444,7 +446,7 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
         return true;
     }
     private void pointer(int buttons){lastLocalPointerAt=android.os.SystemClock.uptimeMillis();if(trackpad==null||!trackpad.direct())viewport.follow(cursorX,cursorY);applyViewport();connection.input(handle->NativeRfb.pointer(handle,(int)cursorX,(int)cursorY,buttons));}
-    private void offline(){
+    private void offline(){if(composeViewer!=null)composeViewer.closePanel();
         releaseMouse();ignoreTouch=false;if(performancePanel!=null)performancePanel.reset();
         if(keyboardDock!=null)keyboardDock.hide();connected=screenReady=false;refreshHud();touchActive=false;clipboard.ready(false);
         if(trackpad!=null)trackpad.cancel();if(cursor!=null)cursor.setVisibility(View.INVISIBLE);
