@@ -18,8 +18,8 @@ final class PerformancePanel {
     PerformancePanel(Activity activity){this.activity=activity;}
     private String tr(String en,String zh){return activity.getResources().getConfiguration().getLocales().get(0).getLanguage().equals("zh")?zh:en;}
     void update(String metrics){
-        if(!metrics.startsWith("hp_post_fps="))return;
-        values.clear();
+        if(!metrics.startsWith("hp_post_fps=")&&!metrics.startsWith("hp_posts="))return;
+        if(metrics.startsWith("hp_post_fps="))values.clear();
         for(String item:metrics.split(" ")){int eq=item.indexOf('=');if(eq>0)values.put(item.substring(0,eq),item.substring(eq+1));}
         sampledAt=android.os.SystemClock.elapsedRealtime();refresh();
     }
@@ -33,7 +33,7 @@ final class PerformancePanel {
             "\n"+tr("Surface posts","画面提交")+"  "+metric("hp_post_fps","FPS")+
             "\n"+tr("Decode call","解码调用")+"  "+metric("hp_decode_ms","ms")+
             "\n"+tr("Queue wait","队列等待")+"  "+metric("hp_queue_wait_ms","ms")+
-            "\n"+tr("End-to-end","端到端延迟")+"  —";
+            "\n"+tr("End-to-end","端到端延迟")+"  —\n"+tr("Audio packets / skipped","音频包 / 跳过")+"  "+metric("hp_audio_packets","")+" / "+metric("hp_audio_skipped","");
     }
     void reset(){values.clear();sampledAt=0;refresh();}
     boolean showing(){return dialog!=null&&dialog.showing();}
@@ -74,6 +74,9 @@ final class PerformancePanel {
             tr("Mean presentation call","平均提交调用")+"\n"+metric("hp_present_ms","ms")+"\n\n"+
             tr("Mean packet queue wait","平均队列等待")+"\n"+metric("hp_queue_wait_ms","ms")+"\n\n"+
             tr("Observed queue peak","观测队列峰值")+"\n"+metric("hp_queue_peak","")+"\n\n"+
+            tr("Audio packets / payload type","音频包 / 载荷类型")+"\n"+metric("hp_audio_packets","")+" / "+metric("hp_audio_pt","")+"\n\n"+
+            tr("Audio late / skipped / overflow","音频过期 / 跳过 / 溢出")+"\n"+metric("hp_audio_late","")+" / "+metric("hp_audio_skipped","")+" / "+metric("hp_audio_overflow","")+"\n\n"+
+            tr("Audio decoder starts","音频解码器启动次数")+"\n"+metric("hp_audio_attempts","")+"\n\n"+
             tr("System thermal status","系统热状态")+"\n"+thermal()+"\n\n"+
             tr("Battery temperature (not CPU)","电池温度（非 CPU）")+"\n"+battery()+"\n\n"+
             tr("Surface submissions are not physical display FPS. Decode calls include stripe conversion.","画面提交频率不等于屏幕实际帧率；解码调用包含条带转换。"));
