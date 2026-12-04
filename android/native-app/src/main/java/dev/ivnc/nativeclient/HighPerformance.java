@@ -238,7 +238,7 @@ final class HighPerformance implements AutoCloseable {
         for(int i=0;i<128&&!decoderRecoveryPending;i++){DecodeResult result=decodeResults.poll();if(result==null)break;if(result.epoch()==audioEpoch)picture(result);}
     }
     private void picture(DecodeResult result){
-        int decoded=result.decoded();long cost=result.cost();decodeNs+=cost;decodeMaxNs=Math.max(decodeMaxNs,cost);observe(decodeHistogram,cost);decodeCalls++;if(decoded>=0){sampleDecoded+=decoded&0xffff;if((decoded&0xffff)>0)decodedFrameEstimate.add(result.frame());}if(decoded<0){decodeErrors++;if(decoded==-1094995529){if(++consecutiveDecodeErrors>=3)decoderRecoveryPending=true;return;}throw new IllegalStateException("HP HEVC stripe error "+decoded);}consecutiveDecodeErrors=0;pictures++;lastPicture=now();
+        int decoded=result.decoded();long cost=result.cost();decodeNs+=cost;decodeMaxNs=Math.max(decodeMaxNs,cost);observe(decodeHistogram,cost);decodeCalls++;if(decoded>=0){sampleDecoded+=decoded&0xffff;if((decoded&0xffff)>0)decodedFrameEstimate.add(result.frame());}if(decoded<0){decodeErrors++;if(decoded==-1094995529){if(++consecutiveDecodeErrors>=3)decoderRecoveryPending=true;return;}if(decoded==-3||decoded==-4||decoded==-5||decoded==-7){decoderRecoveryPending=true;return;}throw new IllegalStateException("HP HEVC stripe error "+decoded);}consecutiveDecodeErrors=0;pictures++;lastPicture=now();
         try{send(1,HpFeedback.ack(offer.ssrc[1],result.don()));}catch(Exception error){throw new IllegalStateException("HP acknowledgement");}
     }
     private long oldestVideoMs(){Datagram d=queue.peek();return Math.max(decodeQueue.oldestMs(),d==null?0:Math.max(0,(System.nanoTime()-d.receivedNs())/1000000));}
