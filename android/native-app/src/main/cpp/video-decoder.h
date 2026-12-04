@@ -6,6 +6,7 @@
 #include <mutex>
 #include <atomic>
 #include <vector>
+#include "gpu-stripe-mailbox.h"
 extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libswscale/swscale.h>
@@ -25,6 +26,9 @@ public:
     int present();
     int preparePresentation();
     int postPrepared();
+    void enableGpuCapture(bool enabled) { gpuCapture_=enabled; if(!enabled)gpuMailbox_.clear(); }
+    GpuStripeMailbox::Batch takeGpuStripes(){return gpuMailbox_.take();}
+    bool gpuCaptureFailed() const {return gpuCaptureFailed_.load();}
     void dimensions(int* out) const;
     const uint8_t* snapshot(int& width,int& height) const;
     int decodedWidth_=0, decodedHeight_=0;
@@ -32,6 +36,9 @@ public:
 private:
     int paint(int stripe);
     int width_, height_, stripes_;
+    GpuStripeMailbox gpuMailbox_;
+    bool gpuCapture_=false; // guarded by the decoder lock
+    std::atomic<bool> gpuCaptureFailed_{false};
     bool dirty_ = false;
     bool prepared_ = false;
     AVCodecContext* codec_ = nullptr;
