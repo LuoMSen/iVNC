@@ -13,7 +13,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Owns one HP media lifetime. Its worker serializes crypto, assembly, decode and RTCP feedback. */
 final class HighPerformance implements AutoCloseable {
-    private record Datagram(int channel,byte[] bytes,long receivedNs){}
+    private record Datagram(int channel,byte[] bytes,long receivedNs,long epoch){}
+    private volatile long audioEpoch;
     private final Surface surface;private final NativeRfb.Events events;private final InetAddress peer;
     private final DatagramSocket[] sockets=new DatagramSocket[2];private final int[] ports={5900,5901};
     private final MediaBufferSettings.Config buffers=MediaBufferSettings.current;
@@ -34,7 +35,7 @@ final class HighPerformance implements AutoCloseable {
                 Datagram d=audioQueue.poll(20,java.util.concurrent.TimeUnit.MILLISECONDS);
                 synchronized(audioLock){
                     if(audioIncoming==null)continue;
-                    if(d!=null){long wait=System.nanoTime()-d.receivedNs();audioWaitNs+=wait;audioWaitSamples++;audioWaitMaxNs=Math.max(audioWaitMaxNs,wait);acceptAudio(d.bytes());}
+                    if(d!=null&&d.epoch()==audioEpoch){long wait=System.nanoTime()-d.receivedNs();audioWaitNs+=wait;audioWaitSamples++;audioWaitMaxNs=Math.max(audioWaitMaxNs,wait);acceptAudio(d.bytes());}
                     long time=now();
                     if(time-audioReportAt>=1000){
                         audioReportAt=time;
@@ -120,8 +121,8 @@ final class HighPerformance implements AutoCloseable {
     byte[] poll(){if(failed.get())throw new IllegalStateException("HP media failed");return control.poll();}
     private void receive(int channel){byte[] buffer=new byte[2049];try{while(running){DatagramPacket packet=new DatagramPacket(buffer,buffer.length);sockets[channel].receive(packet);
         if(!peer.equals(packet.getAddress())||packet.getLength()>2048)continue;
-        Datagram d=new Datagram(channel,Arrays.copyOf(buffer,packet.getLength()),System.nanoTime());
-        if(channel==0){if(!audioQueue.offer(d)){audioQueue.poll();audioQueueDrops.incrementAndGet();audioQueue.offer(d);}}else if(!queue.offer(d)){queueDrops.incrementAndGet();continue;}signal();
+        Datagram d=new Datagram(channel,Arrays.copyOf(buffer,packet.getLength()),System.nanoTime(),audioEpoch);
+        if(channel==0){if(!audioQueue.offer(d)){audioQueue.poll();audioQueueDrops.incrementAndGet();audioQueue.offer(d);}}else if(!queue.offer(d)){queueDrops.incrementAndGet();continue;}if(channel==1)signal();
     }}catch(Exception error){if(running)fail("High Performance UDP receive failed");}}
     private void pump(){
         try{while(running&&!failed.get()){
@@ -167,7 +168,7 @@ final class HighPerformance implements AutoCloseable {
     }
     private void send(int channel,byte[] plain)throws Exception{byte[] bytes=outgoing[channel].protectRtcp(plain);sockets[channel].send(new DatagramPacket(bytes,bytes.length,peer,ports[channel]));}
     private void clearControl(){byte[] bytes;while((bytes=control.poll())!=null)Arrays.fill(bytes,(byte)0);}
-    private void resetCrypto(){synchronized(audioLock){audioAttempts=0;audioAttemptAt=0;if(audioDecoder!=null){audioDecoder.close();audioDecoder=null;}if(audioIncoming!=null)audioIncoming.close();if(audioOutgoing!=null)audioOutgoing.close();audioIncoming=audioOutgoing=null;audioQueue.clear();audioMetrics="";audioWaitNs=audioWaitSamples=audioWaitMaxNs=0;}if(incoming!=null)for(HpSrtp context:incoming)if(context!=null)context.close();if(outgoing!=null)for(HpSrtp context:outgoing)if(context!=null)context.close();incoming=outgoing=null;}
+    private void resetCrypto(){synchronized(audioLock){audioEpoch++;audioAttempts=0;audioAttemptAt=0;if(audioDecoder!=null){audioDecoder.close();audioDecoder=null;}if(audioIncoming!=null)audioIncoming.close();if(audioOutgoing!=null)audioOutgoing.close();audioIncoming=audioOutgoing=null;audioQueue.clear();audioMetrics="";audioWaitNs=audioWaitSamples=audioWaitMaxNs=0;}if(incoming!=null)for(HpSrtp context:incoming)if(context!=null)context.close();if(outgoing!=null)for(HpSrtp context:outgoing)if(context!=null)context.close();incoming=outgoing=null;}
     private void fail(String message){if(failed.compareAndSet(false,true))events.event("error",message);}
     @Override public void close(){running=false;active.compareAndSet(this,null);for(DatagramSocket socket:sockets)socket.close();audioWorker.interrupt();worker.interrupt();try{audioWorker.join(1000);worker.join(5000);}catch(InterruptedException ignored){}clearControl();}
 }
