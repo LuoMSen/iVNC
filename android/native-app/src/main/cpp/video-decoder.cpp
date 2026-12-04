@@ -106,7 +106,8 @@ int VideoDecoder::present() {
     // TextureView may resize or replace its surface while the user zooms or switches apps.
     // Reassert stream buffer dimensions and skip transient presentation failures; decoding
     // continues so the next foreground surface can display a current picture immediately.
-    ANativeWindow_setBuffersGeometry(window_, width_, height_, WINDOW_FORMAT_RGBA_8888);
+    if (surfaceWidth_ != width_ || surfaceHeight_ != height_)
+        ANativeWindow_setBuffersGeometry(window_, width_, height_, WINDOW_FORMAT_RGBA_8888);
     ANativeWindow_Buffer buffer;
     if (ANativeWindow_lock(window_, &buffer, nullptr) != 0) return 0;
     surfaceWidth_=buffer.width; surfaceHeight_=buffer.height;
@@ -121,7 +122,7 @@ int VideoDecoder::present() {
             memcpy(static_cast<uint8_t*>(buffer.bits) + size_t(row) * buffer.stride * 4,
                 pixels_.data() + size_t(row) * width_ * 4, size_t(width_) * 4);
     }
-    ANativeWindow_unlockAndPost(window_);
+    if (ANativeWindow_unlockAndPost(window_) != 0) return 0;
     dirty_ = false;
     return 0x10000;
 }
