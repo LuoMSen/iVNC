@@ -11,7 +11,7 @@ import java.util.Arrays;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/** Owns one HP media lifetime. Its worker serializes crypto, assembly, decode and RTCP feedback. */
+/** Owns one HP media lifetime. Separate workers handle crypto/assembly, decoding, rendering and audio. */
 final class HighPerformance implements AutoCloseable {
     private record Datagram(int channel,byte[] bytes,long receivedNs,long epoch){}
     private final java.util.concurrent.ConcurrentHashMap<Integer,ArrayBlockingQueue<byte[]>> packetPools=new java.util.concurrent.ConcurrentHashMap<>();
@@ -215,7 +215,7 @@ final class HighPerformance implements AutoCloseable {
         while((result=renderResults.poll())!=null){
             if(result.epoch()!=audioEpoch)continue;
             long cost=result.cost();presentNs+=cost;presentMaxNs=Math.max(presentMaxNs,cost);observe(presentHistogram,cost);presentCalls++;
-            lastPost=now();
+            lastPost=result.completedNs()/1000000;
             if((result.flags()&0x10000)!=0){recordPost(result.completedNs());posts++;if(firstPost||posts%30==0){firstPost=false;events.event("frames",Long.toString(posts));}}
         }
     }
@@ -224,7 +224,7 @@ final class HighPerformance implements AutoCloseable {
         try{while(running&&!failed.get()){
             HpDecodeQueue.Task task=decodeQueue.await(20);if(task==null)continue;
             synchronized(decodeGate){
-                if(!running||failed.get()||task.epoch()!=audioEpoch||decoder==0||decodeResultOverflow.get())continue;
+                if(!running||failed.get()||task.epoch()!=audioEpoch||answer==null||answer!=decoderFormat||decoder==0||decodeResultOverflow.get())continue;
                 HpVideo.Picture picture=task.picture();long begin=System.nanoTime();
                 int decoded=NativeVideo.decodeOnly(decoder,picture.data(),picture.don(),picture.stripe());
                 if(!decodeResults.offer(new DecodeResult(task.epoch(),picture.frame(),picture.don(),decoded,System.nanoTime()-begin)))decodeResultOverflow.set(true);
@@ -240,7 +240,7 @@ final class HighPerformance implements AutoCloseable {
         int decoded=result.decoded();long cost=result.cost();decodeNs+=cost;decodeMaxNs=Math.max(decodeMaxNs,cost);observe(decodeHistogram,cost);decodeCalls++;if(decoded>=0){sampleDecoded+=decoded&0xffff;if((decoded&0xffff)>0)decodedFrameEstimate.add(result.frame());}if(decoded<0){decodeErrors++;if(decoded==-1094995529){if(++consecutiveDecodeErrors>=3)decoderRecoveryPending=true;return;}throw new IllegalStateException("HP HEVC stripe error "+decoded);}consecutiveDecodeErrors=0;pictures++;lastPicture=now();
         try{send(1,HpFeedback.ack(offer.ssrc[1],result.don()));}catch(Exception error){throw new IllegalStateException("HP acknowledgement");}
     }
-    private long oldestVideoMs(){Datagram d=queue.peek();return d==null?0:Math.max(0,(System.nanoTime()-d.receivedNs())/1000000);}
+    private long oldestVideoMs(){Datagram d=queue.peek();return Math.max(decodeQueue.oldestMs(),d==null?0:Math.max(0,(System.nanoTime()-d.receivedNs())/1000000));}
     private void feedback(long time)throws Exception{
         if(time-lastRate>=50){lastRate=time;send(1,HpFeedback.rate(offer.ssrc[1],pictures,time-lastPacket,packets));}
         if(time-lastReport>=1000){lastReport=time;for(int i=1;i<2;i++)if(highest[i]>=0)send(i,HpFeedback.report(offer.ssrc[i],i==0?answer.audioSsrc():answer.videoSsrc(),highest[i],lsr[i],senderAt[i]==0?0:(time-senderAt[i])*65536/1000));
