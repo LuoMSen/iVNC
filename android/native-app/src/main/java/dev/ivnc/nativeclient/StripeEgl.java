@@ -12,6 +12,7 @@ final class StripeEgl implements AutoCloseable {
     private EGLSurface window=EGL14.EGL_NO_SURFACE;
     private SurfaceTexture inputTexture;
     private Surface input;
+    private android.os.HandlerThread callbacks;
     private final int[] oes=new int[1];
     private final AtomicBoolean available=new AtomicBoolean();
     private final Thread owner=Thread.currentThread();
@@ -35,7 +36,8 @@ final class StripeEgl implements AutoCloseable {
             GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,GLES20.GL_TEXTURE_WRAP_S,GLES20.GL_CLAMP_TO_EDGE);
             GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES,GLES20.GL_TEXTURE_WRAP_T,GLES20.GL_CLAMP_TO_EDGE);
             inputTexture=new SurfaceTexture(oes[0]);inputTexture.setDefaultBufferSize(stripeWidth,stripeHeight);
-            inputTexture.setOnFrameAvailableListener(t->available.set(true),new android.os.Handler(android.os.Looper.getMainLooper()));
+            callbacks=new android.os.HandlerThread("maclink-stripe-callback");callbacks.start();
+            inputTexture.setOnFrameAvailableListener(t->available.set(true),new android.os.Handler(callbacks.getLooper()));
             input=new Surface(inputTexture);
         }catch(RuntimeException e){close();throw e;}
     }
@@ -53,6 +55,7 @@ final class StripeEgl implements AutoCloseable {
         checkOwner();
         if(input!=null){input.release();input=null;}
         if(inputTexture!=null){inputTexture.setOnFrameAvailableListener(null);inputTexture.release();inputTexture=null;}
+        if(callbacks!=null){callbacks.quitSafely();callbacks=null;}
         if(display!=EGL14.EGL_NO_DISPLAY){
             if(context!=EGL14.EGL_NO_CONTEXT&&window!=EGL14.EGL_NO_SURFACE&&EGL14.eglMakeCurrent(display,window,window,context)&&oes[0]!=0)GLES20.glDeleteTextures(1,oes,0);
             EGL14.eglMakeCurrent(display,EGL14.EGL_NO_SURFACE,EGL14.EGL_NO_SURFACE,EGL14.EGL_NO_CONTEXT);
