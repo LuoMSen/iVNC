@@ -197,7 +197,7 @@ final class HighPerformance implements AutoCloseable {
         try{while(running&&!failed.get()){
             long begin=System.nanoTime();
             if(begin<nextPostNs){java.util.concurrent.TimeUnit.NANOSECONDS.sleep(nextPostNs-begin);continue;}
-            long interval=catchUp?postIntervalNs*2:postIntervalNs;
+            long interval=(catchUp||(buffers.adaptive()&&audioQueue.size()>=8))?postIntervalNs*2:postIntervalNs;
             nextPostNs=nextPostNs==0||begin-nextPostNs>=interval?begin+interval:nextPostNs+interval;
             synchronized(renderGate){
                 long handle,epoch;
@@ -221,7 +221,8 @@ final class HighPerformance implements AutoCloseable {
         }
     }
     private void pumpDecode(){
-        try{android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DISPLAY);}catch(SecurityException ignored){}
+        // Keep CPU-heavy decode below audio and presentation scheduling priority.
+        try{android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DEFAULT);}catch(SecurityException ignored){}
         try{while(running&&!failed.get()){
             HpDecodeQueue.Task task=decodeQueue.await(20);if(task==null)continue;
             synchronized(decodeGate){
