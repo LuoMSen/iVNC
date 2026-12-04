@@ -137,9 +137,8 @@ final class HighPerformance implements AutoCloseable {
                 }else if(now()-started>15000)fail("High Performance negotiation timed out; reconnect");
             }
             // Sleep longer when idle; packet arrival wakes the worker immediately.
-            if(queue.isEmpty())wake.tryAcquire(Math.min(8000000L,Math.max(0L,nextPostNs-System.nanoTime())),java.util.concurrent.TimeUnit.NANOSECONDS);
-            else if(answer==null)wake.tryAcquire(8,java.util.concurrent.TimeUnit.MILLISECONDS);
-            wake.drainPermits();
+            if(answer==null)wake.tryAcquire(8,java.util.concurrent.TimeUnit.MILLISECONDS);
+            else if(queue.isEmpty())wake.tryAcquire(Math.min(8000000L,Math.max(0L,nextPostNs-System.nanoTime())),java.util.concurrent.TimeUnit.NANOSECONDS);
         }}catch(InterruptedException ignored){}catch(Throwable error){if(running){String detail=error.getClass().getSimpleName();String message=error.getMessage();if(message!=null&&message.matches("HP HEVC stripe error -?[0-9]+|HP presentation|HP decoder allocation|HP acknowledgement|HP unsupported video payload"))detail+=": "+message;events.event("status","HP media exception: "+detail+" queue_drops="+queueDrops.get()+" decode_errors="+decodeErrors);fail("High Performance media processing failed ("+detail+"); reconnect");}}
         finally{active.compareAndSet(this,null);SnapshotCallback pending=snapshotRequest.getAndSet(null);if(pending!=null)try{pending.complete(null,0,0);}catch(RuntimeException ignored){}synchronized(state){if(decoder!=0)NativeVideo.destroy(decoder);decoder=0;resetCrypto();if(offer!=null)offer.close();queue.clear();audioQueue.clear();}}
     }
