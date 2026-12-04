@@ -56,3 +56,13 @@ Java_dev_ivnc_nativeclient_NativeVideo_dimensions(JNIEnv* env,jclass,jlong handl
     if(result)env->SetIntArrayRegion(result,0,6,values);
     return result;
 }
+
+extern "C" JNIEXPORT jbyteArray JNICALL
+Java_dev_ivnc_nativeclient_NativeVideo_snapshot(JNIEnv* env,jclass,jlong handle){
+    auto* decoder=reinterpret_cast<VideoDecoder*>(handle);int w=0,h=0;
+    const uint8_t* pixels=decoder?decoder->snapshot(w,h):nullptr;
+    if(!pixels)return nullptr;
+    jsize size=w*h*4;auto result=env->NewByteArray(size);
+    if(result)env->SetByteArrayRegion(result,0,size,reinterpret_cast<const jbyte*>(pixels));
+    return result;
+}
