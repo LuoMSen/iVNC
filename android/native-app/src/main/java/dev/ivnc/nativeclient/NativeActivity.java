@@ -102,11 +102,10 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
                 case "settings":openComposeSettings();break;
             }
             return kotlin.Unit.INSTANCE;
-        },(w,h,hz,enabled,retina,layout)->{
-            boolean layoutChanged=activeRetinaLayout!=layout;HpOffer.retinaLayout=layout;
+        },(w,h,hz,enabled,retina)->{
             HpOffer.displayRequest=new HpOffer.DisplayRequest(w,h,hz,retina);
-            getSharedPreferences("maclink-display",0).edit().putInt("width",w).putInt("height",h).putInt("hz",hz).putBoolean("retina",retina).putInt("retina-layout",layout).apply();
-            hudEnabled=enabled;getSharedPreferences("maclink-video",0).edit().putBoolean("live-hud",enabled).apply();refreshHud();if(connected&&screenReady){hideHome();if(connection.profile()!=null&&connection.profile().highPerformance&&(layoutChanged||!HpOffer.displayRequest.equals(activeRequest)))new AlertDialog.Builder(this).setMessage(tr("Reconnect to apply display settings?","立即重连以应用显示设置？")).setPositiveButton(tr("Reconnect","重连"),(d,i)->quickReconnect()).setNegativeButton(tr("Later","稍后"),null).show();}
+            getSharedPreferences("maclink-display",0).edit().putInt("width",w).putInt("height",h).putInt("hz",hz).putBoolean("retina",retina).remove("retina-layout").apply();
+            hudEnabled=enabled;getSharedPreferences("maclink-video",0).edit().putBoolean("live-hud",enabled).apply();refreshHud();if(connected&&screenReady){hideHome();if(connection.profile()!=null&&connection.profile().highPerformance&&!HpOffer.displayRequest.equals(activeRequest))new AlertDialog.Builder(this).setMessage(tr("Reconnect to apply display settings?","立即重连以应用显示设置？")).setPositiveButton(tr("Reconnect","重连"),(d,i)->quickReconnect()).setNegativeButton(tr("Later","稍后"),null).show();}
             return kotlin.Unit.INSTANCE;
         });
         composeHome.setSubmitDevice((address,number,username,secret,mode,keep)->{
@@ -124,7 +123,7 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
         int pw=mode==null?getResources().getDisplayMetrics().widthPixels:mode.getPhysicalWidth(),ph=mode==null?getResources().getDisplayMetrics().heightPixels:mode.getPhysicalHeight();
         android.content.SharedPreferences prefs=getSharedPreferences("maclink-display",0);
         composeHome.setDisplayBases(Math.max(pw,ph),Math.min(pw,ph),connected&&haveFramebuffer?width:prefs.getInt("last-remote-width",0),connected&&haveFramebuffer?height:prefs.getInt("last-remote-height",0));
-        composeHome.openSettings(current.width(),current.height(),current.hz(),hudEnabled,current.hiDpi(),HpOffer.retinaLayout);showHome();
+        composeHome.openSettings(current.width(),current.height(),current.hz(),hudEnabled,current.hiDpi());showHome();
     }
     private DebugLog debugLog;
     private AlertDialog debugDialog,connectionPanel;
@@ -134,11 +133,10 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
     private final Runnable hudTick=new Runnable(){public void run(){refreshHud();if(performancePanel!=null)performancePanel.refresh();hudHandler.postDelayed(this,1000);}};
     private boolean hudEnabled;
     private HpOffer.DisplayRequest activeRequest;
-    private int activeRetinaLayout;
     private void refreshHud(){
         if(performanceHud==null)return;
         boolean visible=hudEnabled&&connected&&screenReady;
-        performanceHud.update(visible,visible?performancePanel.hud(width,height,activeRequest,getDisplay()==null?0:getDisplay().getRefreshRate(),connection.profile()!=null&&connection.profile().highPerformance)+(getDisplay()==null?"":"\n"+tr("Pad pixels","平板像素")+"  "+getDisplay().getMode().getPhysicalWidth()+" × "+getDisplay().getMode().getPhysicalHeight())+"\n"+tr("Active Lab layout","当前实验布局")+"  "+(activeRequest!=null&&activeRequest.hiDpi()?String.valueOf((char)(65+activeRetinaLayout)):"1×")+"\n"+tr("Viewport scale","画面缩放")+"  "+String.format(java.util.Locale.ROOT,"%.3f×",viewport.scale()):"");
+        performanceHud.update(visible,visible?performancePanel.hud(width,height,activeRequest,getDisplay()==null?0:getDisplay().getRefreshRate(),connection.profile()!=null&&connection.profile().highPerformance)+(getDisplay()==null?"":"\n"+tr("Pad pixels","平板像素")+"  "+getDisplay().getMode().getPhysicalWidth()+" × "+getDisplay().getMode().getPhysicalHeight())+"\n"+tr("Viewport scale","画面缩放")+"  "+String.format(java.util.Locale.ROOT,"%.3f×",viewport.scale()):"");
     }
     private void performanceSettings(){
         new AlertDialog.Builder(this).setTitle(tr("Display & performance","显示与性能")).setItems(new String[]{tr("Resolution & refresh rate","分辨率与刷新率"),hudEnabled?tr("Hide live HUD","关闭实时性能 HUD"):tr("Show live HUD","开启实时性能 HUD")},(d,i)->viewerAction(new String[]{"display-settings","hud"}[i])).setNegativeButton(tr("Close","关闭"),null).show();
@@ -152,7 +150,6 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
         android.content.SharedPreferences displayPrefs=getSharedPreferences("maclink-display",0);
-        HpOffer.retinaLayout=Math.max(0,Math.min(2,displayPrefs.getInt("retina-layout",0)));
         try{HpOffer.displayRequest=new HpOffer.DisplayRequest(displayPrefs.getInt("width",1920),displayPrefs.getInt("height",1080),displayPrefs.getInt("hz",60),displayPrefs.getBoolean("retina",false));}
         catch(IllegalArgumentException invalid){HpOffer.displayRequest=new HpOffer.DisplayRequest(1920,1080,60);}
         synthetic=(getApplicationInfo().flags&android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0&&getIntent().getBooleanExtra("ivnc.synthetic",false);
@@ -302,7 +299,7 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
         if(kind.equals("protocol"))return;
         if(kind.equals("error")){if(errorShown&&connection.state()!=NativeConnection.State.FAILED)return;errorShown=true;if(!synthetic){keyboardDock.hide();if(composeHome!=null)composeHome.setConnecting(false);showHome();homeMessage.setText(value);}}
         else if(kind.equals("status")&&value.startsWith("Reconnecting in ")){errorShown=false;if(composeHome!=null)composeHome.setConnecting(true);showHome();if(homeMessage!=null)homeMessage.setText(tr(value,"正在等待自动重连 · "+value.substring("Reconnecting in ".length())));}
-        else if(kind.equals("status")&&value.startsWith("Connecting")){activeRequest=HpOffer.displayRequest;activeRetinaLayout=HpOffer.retinaLayout;errorShown=false;if(composeHome!=null){composeHome.setConnecting(true);showHome();homeMessage.setText(value);}else hideHome();}
+        else if(kind.equals("status")&&value.startsWith("Connecting")){activeRequest=HpOffer.displayRequest;errorShown=false;if(composeHome!=null){composeHome.setConnecting(true);showHome();homeMessage.setText(value);}else hideHome();}
         else if(kind.equals("status")&&errorShown)return;
         status.setVisibility(connected&&screenReady&&!errorShown?View.GONE:View.VISIBLE);
         if(kind.equals("size")){
@@ -349,7 +346,7 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
             case "drag-lock":
                 if(connected)trackpad.setDragLocked(!trackpad.dragLocked());else android.widget.Toast.makeText(this,getString(R.string.ml_connect_first),android.widget.Toast.LENGTH_SHORT).show();break;
             case "connection":trackpad.cancel();keyboardDock.hide();connectionDialog();break;
-            case "refresh":if(connection.profile()!=null&&connection.profile().highPerformance&&(activeRetinaLayout!=HpOffer.retinaLayout||!HpOffer.displayRequest.equals(activeRequest)))quickReconnect();else connection.input(NativeRfb::refresh);break;
+            case "refresh":if(connection.profile()!=null&&connection.profile().highPerformance&&!HpOffer.displayRequest.equals(activeRequest))quickReconnect();else connection.input(NativeRfb::refresh);break;
             case "reconnect":quickReconnect();break;
             case "save-device":{
                 ConnectionProfile p=connection.profile();if(!connected||!screenReady||p==null){android.widget.Toast.makeText(this,tr("Connect first","请先连接设备"),android.widget.Toast.LENGTH_SHORT).show();break;}
