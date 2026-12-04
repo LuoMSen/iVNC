@@ -18,7 +18,7 @@ jlong nextHandle=1;
 std::shared_ptr<Entry> lookup(jlong handle) {
     std::lock_guard<std::mutex> lock(registryMutex);
     auto it=registry.find(handle);
-    return it==registry.end()?nullptr:it->second.get();
+    return it==registry.end()?nullptr:it->second;
 }
 }
 
