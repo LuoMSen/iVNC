@@ -85,18 +85,19 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
             switch(action){
                 case "connect":selectedDevice=null;ConnectionProfile p=saved.profile();if(p==null)connectionDialog();else{loadDevice(p);connect();}break;
                 case "edit":connectionDialog();break;
+                case "cancel-settings":if(connected&&screenReady)hideHome();break;
                 case "cancel-edit":selectedDevice=null;password.setText("");if(connected&&screenReady)hideHome();break;
                 case "cancel-connect":stop();break;
                 case "forget":new AlertDialog.Builder(this).setMessage(tr("Forget saved credentials?","删除已保存凭据？")).setNegativeButton(tr("Cancel","取消"),null).setPositiveButton(tr("Forget","删除"),(d,i)->{stop();saved.forget(ok->{selectedDevice=null;password.setText("");composeHome.closeEditor();showHome();});}).show();break;
                 case "devices":deviceList();break;
                 case "discover":MacDiscovery.show(this,(address,number)->{selectedDevice=null;host.setText(address);port.setText(String.valueOf(number));user.setText("");password.setText("");password.setHint(getString(R.string.ml_mac_password));connectionDialog();});break;
-                case "settings":HpOffer.DisplayRequest current=HpOffer.displayRequest;composeHome.openSettings(current.width(),current.height(),current.hz(),hudEnabled);break;
+                case "settings":openComposeSettings();break;
             }
             return kotlin.Unit.INSTANCE;
         },(w,h,hz,enabled)->{
             HpOffer.displayRequest=new HpOffer.DisplayRequest(w,h,hz);
             getSharedPreferences("maclink-display",0).edit().putInt("width",w).putInt("height",h).putInt("hz",hz).apply();
-            hudEnabled=enabled;getSharedPreferences("maclink-video",0).edit().putBoolean("live-hud",enabled).apply();refreshHud();
+            hudEnabled=enabled;getSharedPreferences("maclink-video",0).edit().putBoolean("live-hud",enabled).apply();refreshHud();if(connected&&screenReady){hideHome();if(connection.profile()!=null&&connection.profile().highPerformance&&!HpOffer.displayRequest.equals(activeRequest))new AlertDialog.Builder(this).setMessage(tr("Reconnect to apply display settings?","立即重连以应用显示设置？")).setPositiveButton(tr("Reconnect","重连"),(d,i)->quickReconnect()).setNegativeButton(tr("Later","稍后"),null).show();}
             return kotlin.Unit.INSTANCE;
         });
         composeHome.setSubmitDevice((address,number,username,secret,mode,keep)->{
@@ -105,8 +106,16 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
         });
         home.addView(composeHome.getView(),new FrameLayout.LayoutParams(-1,-1));root.addView(home,new FrameLayout.LayoutParams(-1,-1));home.setVisibility(View.GONE);
         getOnBackPressedDispatcher().addCallback(this,new androidx.activity.OnBackPressedCallback(true){
-            @Override public void handleOnBackPressed(){if(home.getVisibility()==View.VISIBLE&&composeHome.back())return;if(composeViewer!=null&&composeViewer.back())return;setEnabled(false);try{getOnBackPressedDispatcher().onBackPressed();}finally{setEnabled(true);}}
+            @Override public void handleOnBackPressed(){if(home.getVisibility()==View.VISIBLE&&composeHome.back()){if(connected&&screenReady)hideHome();return;}if(composeViewer!=null&&composeViewer.back())return;setEnabled(false);try{getOnBackPressedDispatcher().onBackPressed();}finally{setEnabled(true);}}
         });
+    }
+    private void openComposeSettings(){
+        HpOffer.DisplayRequest current=HpOffer.displayRequest;
+        android.view.Display display=getDisplay();android.view.Display.Mode mode=display==null?null:display.getMode();
+        int pw=mode==null?getResources().getDisplayMetrics().widthPixels:mode.getPhysicalWidth(),ph=mode==null?getResources().getDisplayMetrics().heightPixels:mode.getPhysicalHeight();
+        android.content.SharedPreferences prefs=getSharedPreferences("maclink-display",0);
+        composeHome.setDisplayBases(Math.max(pw,ph),Math.min(pw,ph),connected&&haveFramebuffer?width:prefs.getInt("last-remote-width",0),connected&&haveFramebuffer?height:prefs.getInt("last-remote-height",0));
+        composeHome.openSettings(current.width(),current.height(),current.hz(),hudEnabled);showHome();
     }
     private DebugLog debugLog;
     private AlertDialog debugDialog,connectionPanel;
@@ -322,6 +331,7 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
             case "clipboard-get":clipboard.request();break;
             case "clipboard-send":clipboard.phone(true);break;
             case "display-settings":{
+                if(composeHome!=null&&!synthetic){openComposeSettings();break;}
                 HpOffer.DisplayRequest current=HpOffer.displayRequest;
                 LinearLayout fields=new LinearLayout(this);fields.setOrientation(LinearLayout.VERTICAL);fields.setPadding(dp(20),dp(12),dp(20),dp(12));
                 EditText w=new EditText(this),h=new EditText(this);w.setInputType(2);h.setInputType(2);w.setHint(tr("Width","宽度"));h.setHint(tr("Height","高度"));w.setText(""+current.width());h.setText(""+current.height());
