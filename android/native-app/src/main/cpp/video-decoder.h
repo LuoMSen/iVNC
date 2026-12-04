@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <array>
 #include <mutex>
+#include <atomic>
 #include <vector>
 extern "C" {
 #include <libavcodec/avcodec.h>
@@ -26,7 +27,8 @@ public:
     int postPrepared();
     void dimensions(int* out) const;
     const uint8_t* snapshot(int& width,int& height) const;
-    int decodedWidth_=0, decodedHeight_=0, surfaceWidth_=0, surfaceHeight_=0;
+    int decodedWidth_=0, decodedHeight_=0;
+    std::atomic<int> surfaceWidth_{0}, surfaceHeight_{0};
 private:
     int paint(int stripe);
     int width_, height_, stripes_;
