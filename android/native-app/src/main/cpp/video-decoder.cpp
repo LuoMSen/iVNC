@@ -50,6 +50,7 @@ VideoDecoder::~VideoDecoder() {
 }
 
 void VideoDecoder::setWindow(ANativeWindow* window) {
+    gpu_.close();gpuActive_=false;
     ANativeWindow* previous = window_;
     window_ = window; // Incoming reference is owned even when the address is unchanged.
     if (previous) ANativeWindow_release(previous);
@@ -160,6 +161,18 @@ int VideoDecoder::present() {
 int VideoDecoder::postPrepared() {
     if(!prepared_)return 0;
     if (!window_) return 0; // Keep the completed picture until the TextureView surface is ready.
+    // Experimental GPU presentation: CPU mosaic remains authoritative for fallback.
+    // Opt in at build time until device validation is complete.
+#ifdef MACLINK_EXPERIMENTAL_GPU
+    if(!gpuDisabled_){
+        bool ok=gpuActive_?gpu_.attach():gpu_.open(window_);
+        if(ok)ok=gpu_.seedDesktop(presentation_.data(),width_,height_)&&gpu_.presentDesktop();
+        if(ok)ok=gpu_.detach();
+        if(ok){gpuActive_=true;prepared_=false;surfaceWidth_=width_;surfaceHeight_=height_;return 0x10000;}
+        gpu_.close();gpuActive_=false;gpuDisabled_=true;
+        surfaceWidth_=0;surfaceHeight_=0;
+    }
+#endif
     // TextureView may resize or replace its surface while the user zooms or switches apps.
     // Reassert stream buffer dimensions and skip transient presentation failures; decoding
     // continues so the next foreground surface can display a current picture immediately.
