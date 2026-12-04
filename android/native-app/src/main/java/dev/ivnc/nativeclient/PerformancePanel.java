@@ -13,8 +13,7 @@ import java.util.Map;
 final class PerformancePanel {
     private final Activity activity;
     private final Map<String,String> values=new HashMap<>();
-    private AlertDialog dialog;
-    private TextView report;
+    private MacLinkPerformance dialog;
     private long sampledAt;
     PerformancePanel(Activity activity){this.activity=activity;}
     private String tr(String en,String zh){return activity.getResources().getConfiguration().getLocales().get(0).getLanguage().equals("zh")?zh:en;}
@@ -37,15 +36,11 @@ final class PerformancePanel {
             "\n"+tr("End-to-end","端到端延迟")+"  —";
     }
     void reset(){values.clear();sampledAt=0;refresh();}
-    boolean showing(){return dialog!=null&&dialog.isShowing();}
-    void close(){if(dialog!=null)dialog.dismiss();}
+    boolean showing(){return dialog!=null&&dialog.showing();}
+    void close(){if(dialog!=null)dialog.close();}
     void show(){
         if(showing())return;
-        report=new TextView(activity);report.setTextSize(16);report.setTextIsSelectable(true);
-        int pad=Math.round(24*activity.getResources().getDisplayMetrics().density);report.setPadding(pad,pad,pad,pad);
-        ScrollView scroll=new ScrollView(activity);scroll.addView(report);
-        dialog=new AlertDialog.Builder(activity).setTitle(tr("HPSS performance","HPSS 性能监控")).setView(scroll).setPositiveButton(tr("Close","关闭"),null).create();
-        dialog.setOnDismissListener(d->{dialog=null;report=null;});refresh();dialog.show();
+        dialog=new MacLinkPerformance(activity);refresh();
     }
     private String metric(String key,String unit){String value=sampledAt==0||android.os.SystemClock.elapsedRealtime()-sampledAt>3000?null:values.get(key);return value==null?"—":value+(unit.isEmpty()?"":" "+unit);}
     private String thermal(){
@@ -68,10 +63,10 @@ final class PerformancePanel {
         int t=i.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE,Integer.MIN_VALUE);
         return t==Integer.MIN_VALUE?"—":String.format(Locale.ROOT,"%.1f °C",t/10.0);
     }
-    private void refresh(){
-        if(report==null)return;
-        if(sampledAt==0){report.setText(tr("Waiting for HPSS measurements. Standard VNC does not provide these metrics.","等待 HPSS 性能采样。普通 VNC 不提供这些指标。"));return;}
-        report.setText(tr("Active backend","实际解码后端")+"\n"+metric("hp_backend","")+"\n\n"+tr("Surface submissions","画面提交频率")+"\n"+metric("hp_post_fps","FPS")+"\n\n"+
+    void refresh(){
+        if(!showing())return;
+        if(sampledAt==0){dialog.update(tr("Waiting for HPSS measurements. Standard VNC does not provide these metrics.","等待 HPSS 性能采样。普通 VNC 不提供这些指标。"));return;}
+        dialog.update(tr("Active backend","实际解码后端")+"\n"+metric("hp_backend","")+"\n\n"+tr("Surface submissions","画面提交频率")+"\n"+metric("hp_post_fps","FPS")+"\n\n"+
             tr("Received frame estimate","接收帧率估算")+"\n"+metric("hp_rx_fps","FPS")+"\n\n"+
             tr("Received / decoded stripes","接收 / 解码条带")+"\n"+metric("hp_stripes_s","/s")+" / "+metric("hp_decoded_stripes_s","/s")+"\n\n"+
             tr("Mean decode call","平均解码调用")+"\n"+metric("hp_decode_ms","ms")+"\n\n"+
