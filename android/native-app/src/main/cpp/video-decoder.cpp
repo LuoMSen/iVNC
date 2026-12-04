@@ -21,6 +21,10 @@ VideoDecoder::VideoDecoder(int width, int height, int stripes)
     codec_->max_pixels = 8388608;
     // Keep slice threading bounded; frame threading would add pipeline latency.
     codec_->thread_count = int64_t(width) * height >= 3000000 ? 2 : 1;
+#if defined(MACLINK_DECODER_THREADS) && MACLINK_DECODER_THREADS > 0
+    static_assert(MACLINK_DECODER_THREADS <= 4, "decoder thread limit");
+    codec_->thread_count = MACLINK_DECODER_THREADS;
+#endif
     codec_->thread_type = (implementation->capabilities & AV_CODEC_CAP_SLICE_THREADS) ? FF_THREAD_SLICE : 0;
     if(!codec_->thread_type)codec_->thread_count=1;
     codec_->flags |= AV_CODEC_FLAG_LOW_DELAY;
