@@ -28,7 +28,7 @@ class MacLinkHome(context: Context, private val action: (String) -> Unit, privat
     private var settings by mutableStateOf(false)
     private var editing by mutableStateOf(false)
     private var busy by mutableStateOf(false)
-    private var padW=0; private var padH=0; private var remoteW=0; private var remoteH=0
+    private var padW by mutableIntStateOf(0); private var padH by mutableIntStateOf(0); private var remoteW by mutableIntStateOf(0); private var remoteH by mutableIntStateOf(0)
     private var baseW by mutableIntStateOf(1920); private var baseH by mutableIntStateOf(1080)
     private var scale by mutableFloatStateOf(100f)
     fun setDisplayBases(pw:Int,ph:Int,rw:Int,rh:Int){padW=pw;padH=ph;remoteW=rw;remoteH=rh}
@@ -63,7 +63,7 @@ class MacLinkHome(context: Context, private val action: (String) -> Unit, privat
         view.setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = accent, background = bg, surface = card, onSurface = Color(0xffedf1f7))) {
                 Surface(Modifier.fillMaxSize(), color = bg) {
-                    Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
+                    Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding(), contentAlignment = Alignment.TopCenter) {
                         Column(Modifier.widthIn(max = 900.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text(if(editing) tr("Device configuration","设备配置") else if(settings) tr("Display & performance","显示与性能") else "MacLink", fontSize = 25.sp)
@@ -77,8 +77,8 @@ class MacLinkHome(context: Context, private val action: (String) -> Unit, privat
         }
     }
     fun update(device: String, message: String, hasDevice: Boolean) { this.device=device; this.message=message; this.hasDevice=hasDevice }
-    fun openSettings(w: Int,h: Int,rate: Int,enabled: Boolean) { base(w,h);hz=rate;hud=enabled;error=false;settings=true }
-    fun back(): Boolean { if(busy){action("cancel-connect");return true};if(editing){closeEditor();action("cancel-edit");return true};if(!settings)return false;settings=false;return true }
+    fun openSettings(w: Int,h: Int,rate: Int,enabled: Boolean) { base(w,h);hz=rate;hud=enabled;error=false;editing=false;secret="";settings=true }
+    fun back(): Boolean { if(busy){action("cancel-connect");return true};if(editing){closeEditor();action("cancel-edit");return true};if(!settings)return false;settings=false;action("cancel-settings");return true }
     @Composable private fun Connecting(){
         Surface(shape=RoundedCornerShape(22.dp),color=card){
             Column(Modifier.fillMaxWidth().padding(28.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(20.dp)){
@@ -163,7 +163,7 @@ class MacLinkHome(context: Context, private val action: (String) -> Unit, privat
         Button(onClick={
             val w=draftW.toIntOrNull();val h=draftH.toIntOrNull()
             if(w==null||h==null||w !in 640..4096||h !in 480..4096||w.toLong()*h>8388608L)error=true
-            else {save(w,h,hz,hud);settings=false}
+            else {settings=false;save(w,h,hz,hud)}
         },modifier=Modifier.fillMaxWidth().heightIn(min=52.dp),shape=RoundedCornerShape(12.dp)){Text(tr("Save settings","保存设置"))}
     }
 }
