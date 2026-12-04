@@ -166,6 +166,7 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
         try{version=getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(android.content.pm.PackageManager.NameNotFoundException ignored){}
         debugLog=new DebugLog("iVNC Native "+version+" · "+android.os.Build.MANUFACTURER+" "+android.os.Build.MODEL+
             " · Android "+android.os.Build.VERSION.RELEASE+" (API "+android.os.Build.VERSION.SDK_INT+")");
+        debugLog.attach(this);
         performancePanel=new PerformancePanel(this);hudEnabled=getSharedPreferences("maclink-video",0).getBoolean("live-hud",true);
         FrameLayout root=new FrameLayout(this);
         root.setBackgroundColor(0xff080d14);
