@@ -58,11 +58,18 @@ int VideoDecoder::decode(const uint8_t* bytes, int size, int64_t timestamp, int 
     int error = av_new_packet(packet, size);
     if (error < 0) { av_packet_unref(packet); return error; }
     memcpy(packet->data, bytes, size); // av_new_packet supplies the required zero padding.
-    packet->pts = packet->dts = timestamp;
-    try { pending_[timestamp] = stripe; }
-    catch (...) { av_packet_unref(packet); return AVERROR(ENOMEM); }
-    error = avcodec_send_packet(codec_, packet);
+    int result=decodePacket(packet,timestamp,stripe,render);
     av_packet_unref(packet);
+    return result;
+}
+
+int VideoDecoder::decodePacket(AVPacket* packet,int64_t timestamp,int stripe,bool render) {
+    if(!codec_||!packet||stripe<0||stripe>=stripes_||packet->size<1||packet->size>4194304)return -1;
+    packet->pts = packet->dts = timestamp;
+    int error;
+    try { pending_[timestamp] = stripe; }
+    catch (...) { return AVERROR(ENOMEM); }
+    error = avcodec_send_packet(codec_, packet);
     if (error < 0) { pending_.erase(timestamp); return error; }
     int result = 0;
     while ((error = avcodec_receive_frame(codec_, frame_)) >= 0) {
