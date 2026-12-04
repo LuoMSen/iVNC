@@ -91,7 +91,7 @@ SDK, JDK, NDK and caches remain in ignored `.dev/`. The debug APK is
 ```
 
 See [native architecture](docs/NATIVE-CLIENT.md), [saved connections](docs/SAVED-CONNECTIONS.md)
-and [current handoff](docs/HANDOFF.md). Installable APKs are available on the
+and the [performance handoff](docs/MACLINK-PERFORMANCE-HANDOFF-ZH.md). Installable APKs are available on the
 [GitHub releases page](https://github.com/nrylov/iVNC/releases).
 
 For a signed release build, run `./scripts/build-release.sh`. It uses the existing

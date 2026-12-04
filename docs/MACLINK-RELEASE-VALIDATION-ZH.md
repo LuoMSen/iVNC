@@ -38,6 +38,20 @@ adb install -r android/native-app/build/outputs/apk/debug/native-app-debug.apk
 | 13 | 触控板、直触、实体键鼠 | 点击、拖拽、滚动、快捷键、缩放正常 |
 | 14 | 截图 | PNG 尺寸正确，不将最新条带合成视为同步完整帧 |
 
+## 性能专项对照
+
+不同 APK、显示参数和运行模式使用独立的 JSON 报告，记录本地提交目标与 Android 当前刷新率。GPU 回退后同时检查画面、音频、输入。温控恢复时观察提交率逐档恢复，避免仅凭瞬时峰值评估。
+
+| 场景 | 记录内容 |
+|---|---|
+| 双缓冲 / CPU 三缓冲 | 两种模式的应用 RGBA 内存、P95/P99 排队、提交间隔、输入延迟 |
+| Auto / 1–4 解码线程 | 实际 Slice 模式、平均解码与 P95/P99、热状态、音频欠载 |
+| CPU / OpenGL ES | BT.601/BT.709 与 Full/Limited 灰阶对照、原始 PNG、CPU 转换、GPU 上传与交换 |
+| 稳定 60 / 高性能 120 / 自动 | 请求、协议确认或未知、本地目标、呈现估算、热状态和调速原因 |
+| 强制断线 / Surface 销毁 | 新会话画面、声音恢复、键鼠释放、报告中的掉帧与重建计数 |
+
+[性能源码交接和本地对照](MACLINK-PERFORMANCE-HANDOFF-ZH.md)
+
 ## 记录模板
 
 - commit SHA / APK SHA256 / Mac 和 Pad 系统版本：
