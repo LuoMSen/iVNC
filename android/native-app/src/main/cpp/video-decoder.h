@@ -54,6 +54,7 @@ private:
     std::vector<uint8_t> pixels_, scratch_, presentation_;
     std::vector<bool> seen_;
     std::vector<bool> changedRows_;
+    int dirtyFirst_=0, dirtyLast_=0;
     struct Pending { int64_t timestamp=0; int stripe=0; bool used=false; };
     std::array<Pending,128> pending_{};
 };
