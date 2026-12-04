@@ -174,10 +174,14 @@ void main(){
         glBindFramebuffer(GL_FRAMEBUFFER,0);
         return glGetError()==GL_NO_ERROR&&swap();
     }
+    // Release thread ownership before returning to Java. The context and surface
+    // remain available for the next render call, or cleanup on another thread.
+    bool detach(){return display_!=EGL_NO_DISPLAY&&eglMakeCurrent(display_,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT)==EGL_TRUE;}
+    bool attach(){return display_!=EGL_NO_DISPLAY&&context_!=EGL_NO_CONTEXT&&surface_!=EGL_NO_SURFACE&&eglMakeCurrent(display_,surface_,surface_,context_)==EGL_TRUE;}
     bool swap(){return surface_!=EGL_NO_SURFACE&&eglSwapBuffers(display_,surface_)==EGL_TRUE;}
     void close(){
         if(display_==EGL_NO_DISPLAY)return;
-        if(context_!=EGL_NO_CONTEXT&&eglGetCurrentContext()==context_){glDeleteTextures(3,textures_);if(fbo_)glDeleteFramebuffers(1,&fbo_);if(desktop_)glDeleteTextures(1,&desktop_);if(program_)glDeleteProgram(program_);if(vao_)glDeleteVertexArrays(1,&vao_);}
+        if(context_!=EGL_NO_CONTEXT&&(eglGetCurrentContext()==context_||attach())){glDeleteTextures(3,textures_);if(fbo_)glDeleteFramebuffers(1,&fbo_);if(desktop_)glDeleteTextures(1,&desktop_);if(program_)glDeleteProgram(program_);if(vao_)glDeleteVertexArrays(1,&vao_);}
         program_=vao_=0;desktop_=fbo_=0;desktopW_=desktopH_=0;
         for(auto& texture:textures_)texture=0;
         width_=height_=0;
