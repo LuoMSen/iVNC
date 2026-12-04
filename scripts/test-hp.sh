@@ -19,3 +19,6 @@ java -cp "$OUT" dev.ivnc.nativeclient.HpAudioJitterTest
 
  javac -d "$OUT" "$BASE/src/main/java/dev/ivnc/nativeclient/HpAudioClock.java" "$BASE/tests/HpAudioClockTest.java"
 java -cp "$OUT" dev.ivnc.nativeclient.HpAudioClockTest
+
+javac -d "$OUT" "$BASE/src/main/java/dev/ivnc/nativeclient/MediaBufferPolicy.java" "$BASE/tests/MediaBufferPolicyTest.java"
+java -cp "$OUT" dev.ivnc.nativeclient.MediaBufferPolicyTest
