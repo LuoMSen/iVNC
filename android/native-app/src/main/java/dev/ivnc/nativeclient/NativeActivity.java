@@ -261,7 +261,7 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
             if(!haveFramebuffer||width!=nextWidth||height!=nextHeight){cursorX=nextWidth/2f;cursorY=nextHeight/2f;viewport.reset();}
             width=nextWidth;height=nextHeight;haveFramebuffer=true;fit();
         }else if(kind.equals("frames")){
-            screenReady=true;hideHome();if(connected){cursor.setVisibility(View.VISIBLE);status.setVisibility(View.GONE);}
+            screenReady=true;if(haveFramebuffer)getSharedPreferences("maclink-display",0).edit().putInt("last-remote-width",width).putInt("last-remote-height",height).apply();hideHome();if(connected){cursor.setVisibility(View.VISIBLE);status.setVisibility(View.GONE);}
             if(!profileSaved&&connection.profile()!=null){profileSaved=true;ConnectionProfile profile=connection.profile();
                 if(profile.remember){saved.autoResume(true);saved.save(profile,ok->{if(!ok)android.widget.Toast.makeText(this,getString(R.string.ml_save_failed),android.widget.Toast.LENGTH_LONG).show();else password.setHint(getString(R.string.ml_saved_password));});}}
             status.setText((connection.profile()!=null&&connection.profile().highPerformance?"High Performance":"Native Standard")+" · "+value+" Surface posts");
@@ -285,9 +285,38 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
                 EditText w=new EditText(this),h=new EditText(this);w.setInputType(2);h.setInputType(2);w.setHint(tr("Width","宽度"));h.setHint(tr("Height","高度"));w.setText(""+current.width());h.setText(""+current.height());
                 fields.addView(w);fields.addView(h);
                 android.widget.Spinner rate=new android.widget.Spinner(this);rate.setAdapter(new android.widget.ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"60 Hz","30 Hz",tr("120 Hz (Experimental)","120 Hz（实验性）")}));rate.setSelection(current.hz()==120?2:current.hz()==30?1:0);fields.addView(rate);
-                Button reset=new Button(this);reset.setText(tr("Default 1920 × 1080","恢复默认 1920 × 1080"));fields.addView(reset);reset.setOnClickListener(v->{w.setText("1920");h.setText("1080");rate.setSelection(0);});
-                Button ratio=new Button(this);ratio.setText(tr("3:2 preset 1920 × 1280","3:2 预设 1920 × 1280"));fields.addView(ratio);ratio.setOnClickListener(v->{w.setText("1920");h.setText("1280");});
-                AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Experimental virtual display","实验性虚拟显示器")).setView(fields).setNegativeButton(tr("Cancel","取消"),null).setPositiveButton(tr("Save","保存"),null).create();
+                android.content.SharedPreferences prefs=getSharedPreferences("maclink-display",0);
+                android.view.Display display=getDisplay();
+                android.view.Display.Mode mode=display==null?null:display.getMode();
+                int pw=mode==null?getResources().getDisplayMetrics().widthPixels:mode.getPhysicalWidth();
+                int ph=mode==null?getResources().getDisplayMetrics().heightPixels:mode.getPhysicalHeight();
+                int padW=Math.max(pw,ph),padH=Math.min(pw,ph);
+                int macW=prefs.getInt("last-remote-width",0),macH=prefs.getInt("last-remote-height",0);
+                if(connected&&screenReady&&haveFramebuffer){macW=width;macH=height;}
+                final int remoteW=macW,remoteH=macH;
+                TextView baseLabel=new TextView(this);fields.addView(baseLabel);
+                final int[] base={current.width(),current.height()};
+                final String[] baseName={tr("Saved resolution","已保存分辨率")};
+                android.widget.SeekBar scale=new android.widget.SeekBar(this);scale.setMax(150);scale.setProgress(50);
+                TextView scaleLabel=new TextView(this);
+                Runnable applyScale=()->{
+                    double factor=(50+scale.getProgress())/100.0;
+                    int nw=(int)Math.round(base[0]*factor/2)*2,nh=(int)Math.round(base[1]*factor/2)*2;
+                    w.setText(String.valueOf(nw));h.setText(String.valueOf(nh));
+                    baseLabel.setText(baseName[0]+" · "+base[0]+" × "+base[1]);
+                    boolean valid=true;try{new HpOffer.DisplayRequest(nw,nh,60);}catch(IllegalArgumentException e){valid=false;}
+                    scaleLabel.setText((50+scale.getProgress())+"% · "+nw+" × "+nh+(valid?"":tr(" · Outside supported range"," · 超出允许范围")));
+                };
+                java.util.function.BiConsumer<int[],String> selectBase=(size,name)->{base[0]=size[0];base[1]=size[1];baseName[0]=name;scale.setProgress(50);applyScale.run();};
+                Button pad=new Button(this);pad.setText(tr("Pad screen","本机屏幕")+" · "+padW+" × "+padH);fields.addView(pad);pad.setOnClickListener(v->selectBase.accept(new int[]{padW,padH},tr("Pad screen (landscape)","本机屏幕（横屏）")));
+                Button remote=new Button(this);remote.setText((connected&&screenReady?tr("Current remote desktop","当前远程桌面"):tr("Last remote desktop","上次远程桌面"))+(remoteW>0&&remoteH>0?" · "+remoteW+" × "+remoteH:tr(" · Unavailable"," · 尚无记录")));remote.setEnabled(remoteW>0&&remoteH>0);fields.addView(remote);remote.setOnClickListener(v->selectBase.accept(new int[]{remoteW,remoteH},tr("Remote desktop","远程桌面")));
+                Button custom=new Button(this);custom.setText(tr("Use entered size as base","使用输入尺寸作为缩放基准"));fields.addView(custom);custom.setOnClickListener(v->{try{int bw=Integer.parseInt(w.getText().toString()),bh=Integer.parseInt(h.getText().toString());new HpOffer.DisplayRequest(bw,bh,60);selectBase.accept(new int[]{bw,bh},tr("Custom base","自定义基准"));}catch(IllegalArgumentException e){w.setError(tr("Invalid dimensions","分辨率超出允许范围"));}});
+                fields.addView(scaleLabel);fields.addView(scale);
+                scale.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(android.widget.SeekBar bar,int progress,boolean fromUser){if(fromUser)applyScale.run();}public void onStartTrackingTouch(android.widget.SeekBar bar){}public void onStopTrackingTouch(android.widget.SeekBar bar){}});
+                baseLabel.setText(baseName[0]+" · "+base[0]+" × "+base[1]);scaleLabel.setText("100%");
+                Button reset=new Button(this);reset.setText(tr("Default 1920 × 1080","恢复默认 1920 × 1080"));fields.addView(reset);reset.setOnClickListener(v->{selectBase.accept(new int[]{1920,1080},tr("Default","默认"));rate.setSelection(0);});
+                android.widget.ScrollView displayScroll=new android.widget.ScrollView(this);displayScroll.addView(fields);
+                AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Virtual display","虚拟显示器")).setView(displayScroll).setNegativeButton(tr("Cancel","取消"),null).setPositiveButton(tr("Save","保存"),null).create();
                 dialog.setOnShowListener(v->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button->{
                     try{HpOffer.DisplayRequest request=new HpOffer.DisplayRequest(Integer.parseInt(w.getText().toString()),Integer.parseInt(h.getText().toString()),rate.getSelectedItemPosition()==2?120:rate.getSelectedItemPosition()==1?30:60);
                         HpOffer.displayRequest=request;getSharedPreferences("maclink-display",0).edit().putInt("width",request.width()).putInt("height",request.height()).putInt("hz",request.hz()).apply();
