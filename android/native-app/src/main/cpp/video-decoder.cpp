@@ -106,7 +106,7 @@ int VideoDecoder::paint(int stripe) {
         sws_setColorspaceDetails(scaler_, coefficients, range, coefficients, 1, 0, 1 << 16, 1 << 16);
     const bool padded = frame_->height > height_ - y;
     if (padded) {
-        try { scratch_.resize(size_t(width_) * frame_->height * 4 + AV_INPUT_BUFFER_PADDING_SIZE); }
+        try { const size_t required=size_t(width_) * frame_->height * 4 + AV_INPUT_BUFFER_PADDING_SIZE; if(scratch_.size()<required)scratch_.resize(required); }
         catch (...) { return AVERROR(ENOMEM); }
     }
     uint8_t* destinations[] = { padded ? scratch_.data() : pixels_.data() + size_t(y) * width_ * 4, nullptr, nullptr, nullptr };
