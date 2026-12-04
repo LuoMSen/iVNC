@@ -47,7 +47,7 @@ final class PerformancePanel {
         dialog=new AlertDialog.Builder(activity).setTitle(tr("HPSS performance","HPSS 性能监控")).setView(scroll).setPositiveButton(tr("Close","关闭"),null).create();
         dialog.setOnDismissListener(d->{dialog=null;report=null;});refresh();dialog.show();
     }
-    private String metric(String key,String unit){String value=values.get(key);return value==null?"—":value+" "+unit;}
+    private String metric(String key,String unit){String value=sampledAt==0||android.os.SystemClock.elapsedRealtime()-sampledAt>3000?null:values.get(key);return value==null?"—":value+(unit.isEmpty()?"":" "+unit);}
     private String thermal(){
         android.os.PowerManager power=activity.getSystemService(android.os.PowerManager.class);
         if(power==null)return "—";
@@ -72,6 +72,7 @@ final class PerformancePanel {
         if(report==null)return;
         if(sampledAt==0){report.setText(tr("Waiting for HPSS measurements. Standard VNC does not provide these metrics.","等待 HPSS 性能采样。普通 VNC 不提供这些指标。"));return;}
         report.setText(tr("Active backend","实际解码后端")+"\n"+metric("hp_backend","")+"\n\n"+tr("Surface submissions","画面提交频率")+"\n"+metric("hp_post_fps","FPS")+"\n\n"+
+            tr("Received frame estimate","接收帧率估算")+"\n"+metric("hp_rx_fps","FPS")+"\n\n"+
             tr("Received / decoded stripes","接收 / 解码条带")+"\n"+metric("hp_stripes_s","/s")+" / "+metric("hp_decoded_stripes_s","/s")+"\n\n"+
             tr("Mean decode call","平均解码调用")+"\n"+metric("hp_decode_ms","ms")+"\n\n"+
             tr("Mean presentation call","平均提交调用")+"\n"+metric("hp_present_ms","ms")+"\n\n"+
