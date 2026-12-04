@@ -40,11 +40,14 @@ final class HpOffer implements AutoCloseable {
         return new Answer(number(audio,1),number(video,1),width,height,stripes);
     }
     private static byte[] parameters(byte[] body,int start,int length,int field)throws Exception{Map<String,Object> map=HpPlist.decode(java.util.Arrays.copyOfRange(body,start,start+length));return (byte[])get(inflate((byte[])map.get(BLOB)),field);}
-    record DisplayRequest(int width,int height,int hz){
-        DisplayRequest{if(width<640||height<480||width>4096||height>4096||(long)width*height>8388608||(hz!=30&&hz!=60&&hz!=120))throw new IllegalArgumentException("HP display request");}
+    record DisplayRequest(int width,int height,int hz,boolean hiDpi){
+        DisplayRequest(int width,int height,int hz){this(width,height,hz,false);}
+        int logicalWidth(){return hiDpi?width/2:width;}
+        int logicalHeight(){return hiDpi?height/2:height;}
+        DisplayRequest{if(hiDpi&&(width%2!=0||height%2!=0||width>3840||height>2160))throw new IllegalArgumentException("HiDPI dimensions");if(width<640||height<480||width>4096||height>4096||(long)width*height>8388608||(hz!=30&&hz!=60&&hz!=120))throw new IllegalArgumentException("HP display request");}
     }
     static volatile DisplayRequest displayRequest=new DisplayRequest(1920,1080,60);
     static byte[] virtualDisplay(){DisplayRequest d=displayRequest;return virtualDisplay(d);}
-    static byte[] virtualDisplay(DisplayRequest d){ByteBuffer b=ByteBuffer.allocate(196);b.put((byte)29).put((byte)0).putShort((short)192).putShort((short)1).putShort((short)1).putInt(0);b.putShort((short)184);b.put("Screen Sharing Virtual Display".getBytes(java.nio.charset.StandardCharsets.US_ASCII));b.position(142);b.putFloat(d.width()*25.4f/132).putFloat(d.height()*25.4f/132).putInt(7680).putInt(4320);b.position(164);b.putShort((short)7).putShort((short)1);b.putInt(d.width()).putInt(d.height()).putInt(d.width()).putInt(d.height()).putDouble(d.hz()).putInt(0);return b.array();}
+    static byte[] virtualDisplay(DisplayRequest d){ByteBuffer b=ByteBuffer.allocate(196);b.put((byte)29).put((byte)0).putShort((short)192).putShort((short)1).putShort((short)1).putInt(0);b.putShort((short)184);b.put("Screen Sharing Virtual Display".getBytes(java.nio.charset.StandardCharsets.US_ASCII));b.position(142);b.putFloat(d.width()*25.4f/132).putFloat(d.height()*25.4f/132).putInt(7680).putInt(4320);b.position(164);b.putShort((short)7).putShort((short)1);b.putInt(d.logicalWidth()).putInt(d.logicalHeight()).putInt(d.width()).putInt(d.height()).putDouble(d.hz()).putInt(0);return b.array();}
     @Override public void close(){for(byte[] key:keys)java.util.Arrays.fill(key,(byte)0);java.util.Arrays.fill(session,(byte)0);}
 }
