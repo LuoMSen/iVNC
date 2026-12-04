@@ -51,11 +51,13 @@ final class HpAudioOutput implements AutoCloseable {
             bufferMs=(actual>0?actual:track.getBufferSizeInFrames())*1000/rate;
             if(android.os.Build.VERSION.SDK_INT>=31)track.setStartThresholdInFrames(Math.max(1,Math.min(track.getBufferSizeInFrames(),rate*(buffers.audioMs()>=1000?100:buffers.audioMs()>=500?60:40)/1000)));
             track.play();
-            int previousUnderruns=track.getUnderrunCount();long lastGrow=0;
+            int previousUnderruns=track.getUnderrunCount();long lastGrow=0,lastUnderrun=android.os.SystemClock.elapsedRealtime(),lastShrink=lastUnderrun;
             while(running){
                 track.setVolume(muted?0f:volume);underruns=track.getUnderrunCount();
                 long now=android.os.SystemClock.elapsedRealtime();
                 if(buffers.adaptive()&&underruns>previousUnderruns&&now-lastGrow>=1000){int grown=track.setBufferSizeInFrames(Math.min(track.getBufferCapacityInFrames(),track.getBufferSizeInFrames()+rate*20/1000));if(grown>0)bufferMs=grown*1000/rate;lastGrow=now;}
+                if(underruns>previousUnderruns)lastUnderrun=now;
+                if(buffers.adaptive()&&now-lastUnderrun>=30000&&now-lastShrink>=10000&&track.getBufferSizeInFrames()>targetFrames){int reduced=track.setBufferSizeInFrames(Math.max(targetFrames,track.getBufferSizeInFrames()-rate*20/1000));if(reduced>0)bufferMs=reduced*1000/rate;lastShrink=now;}
                 previousUnderruns=underruns;long queued=0;for(byte[] block:queue)queued+=block.length;queuedMs=(int)(queued*1000/(rate*frameBytes));
                 byte[] pcm=queue.poll(50,TimeUnit.MILLISECONDS);if(pcm==null)continue;
                 int at=0;
