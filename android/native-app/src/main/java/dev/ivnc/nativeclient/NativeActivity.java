@@ -102,9 +102,9 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
                 case "settings":openComposeSettings();break;
             }
             return kotlin.Unit.INSTANCE;
-        },(w,h,hz,enabled)->{
-            HpOffer.displayRequest=new HpOffer.DisplayRequest(w,h,hz);
-            getSharedPreferences("maclink-display",0).edit().putInt("width",w).putInt("height",h).putInt("hz",hz).apply();
+        },(w,h,hz,enabled,retina)->{
+            HpOffer.displayRequest=new HpOffer.DisplayRequest(w,h,hz,retina);
+            getSharedPreferences("maclink-display",0).edit().putInt("width",w).putInt("height",h).putInt("hz",hz).putBoolean("retina",retina).apply();
             hudEnabled=enabled;getSharedPreferences("maclink-video",0).edit().putBoolean("live-hud",enabled).apply();refreshHud();if(connected&&screenReady){hideHome();if(connection.profile()!=null&&connection.profile().highPerformance&&!HpOffer.displayRequest.equals(activeRequest))new AlertDialog.Builder(this).setMessage(tr("Reconnect to apply display settings?","立即重连以应用显示设置？")).setPositiveButton(tr("Reconnect","重连"),(d,i)->quickReconnect()).setNegativeButton(tr("Later","稍后"),null).show();}
             return kotlin.Unit.INSTANCE;
         });
@@ -123,7 +123,7 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
         int pw=mode==null?getResources().getDisplayMetrics().widthPixels:mode.getPhysicalWidth(),ph=mode==null?getResources().getDisplayMetrics().heightPixels:mode.getPhysicalHeight();
         android.content.SharedPreferences prefs=getSharedPreferences("maclink-display",0);
         composeHome.setDisplayBases(Math.max(pw,ph),Math.min(pw,ph),connected&&haveFramebuffer?width:prefs.getInt("last-remote-width",0),connected&&haveFramebuffer?height:prefs.getInt("last-remote-height",0));
-        composeHome.openSettings(current.width(),current.height(),current.hz(),hudEnabled);showHome();
+        composeHome.openSettings(current.width(),current.height(),current.hz(),hudEnabled,current.hiDpi());showHome();
     }
     private DebugLog debugLog;
     private AlertDialog debugDialog,connectionPanel;
@@ -150,7 +150,7 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
         android.content.SharedPreferences displayPrefs=getSharedPreferences("maclink-display",0);
-        try{HpOffer.displayRequest=new HpOffer.DisplayRequest(displayPrefs.getInt("width",1920),displayPrefs.getInt("height",1080),displayPrefs.getInt("hz",60));}
+        try{HpOffer.displayRequest=new HpOffer.DisplayRequest(displayPrefs.getInt("width",1920),displayPrefs.getInt("height",1080),displayPrefs.getInt("hz",60),displayPrefs.getBoolean("retina",false));}
         catch(IllegalArgumentException invalid){HpOffer.displayRequest=new HpOffer.DisplayRequest(1920,1080,60);}
         synthetic=(getApplicationInfo().flags&android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0&&getIntent().getBooleanExtra("ivnc.synthetic",false);
         saved=new SavedConnection(this,synthetic);
@@ -380,7 +380,7 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
                 AlertDialog dialog=new AlertDialog.Builder(this).setTitle(tr("Virtual display","虚拟显示器")).setView(displayScroll).setNegativeButton(tr("Cancel","取消"),null).setPositiveButton(tr("Save","保存"),null).create();
                 dialog.setOnShowListener(v->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button->{
                     try{HpOffer.DisplayRequest request=new HpOffer.DisplayRequest(Integer.parseInt(w.getText().toString()),Integer.parseInt(h.getText().toString()),rate.getSelectedItemPosition()==2?120:rate.getSelectedItemPosition()==1?30:60);
-                        HpOffer.displayRequest=request;getSharedPreferences("maclink-display",0).edit().putInt("width",request.width()).putInt("height",request.height()).putInt("hz",request.hz()).apply();
+                        HpOffer.displayRequest=request;getSharedPreferences("maclink-display",0).edit().putInt("width",request.width()).putInt("height",request.height()).putInt("hz",request.hz()).putBoolean("retina",request.hiDpi()).apply();
                         dialog.dismiss();
                         if(connected&&screenReady&&connection.profile()!=null&&connection.profile().highPerformance&&!request.equals(activeRequest)){
                             new AlertDialog.Builder(this).setTitle(tr("Apply display settings","应用显示设置")).setMessage(tr("Reconnect now using the current Mac credentials?","使用当前 Mac 的账号密码快速重连并应用新分辨率和刷新率？")).setPositiveButton(tr("Reconnect now","立即重连"),(d,which)->quickReconnect()).setNegativeButton(tr("Later","稍后"),null).show();
