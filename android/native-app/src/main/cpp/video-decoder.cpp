@@ -29,6 +29,8 @@ VideoDecoder::VideoDecoder(int width, int height, int stripes)
     try {
         pixels_.resize(size_t(width) * height * 4 + AV_INPUT_BUFFER_PADDING_SIZE);
         seen_.resize(stripes, false);
+        presentation_.resize(size_t(width)*height*4);
+        changedRows_.resize(height,true);
     } catch (...) {
         av_frame_free(&frame_);
         avcodec_free_context(&codec_);
@@ -116,6 +118,7 @@ int VideoDecoder::paint(int stripe) {
     if (padded) memcpy(pixels_.data() + size_t(y) * width_ * 4, scratch_.data(),
         size_t(height_ - y) * width_ * 4);
     decodedWidth_=frame_->width; decodedHeight_=frame_->height;
+    std::fill(changedRows_.begin()+y,changedRows_.begin()+std::min(height_,y+frame_->height),true);
     seen_[stripe] = true;
     dirty_ = true;
     return 0;
@@ -126,6 +129,13 @@ int VideoDecoder::present() {
     // All regions are required only for initialization. Apple subsequently sends
     // dirty stripes independently; unchanged regions may never arrive again.
     if (!std::all_of(seen_.begin(), seen_.end(), [](bool seen) { return seen; })) return 0;
+    for(int row=0;row<height_;){
+        if(!changedRows_[row]){++row;continue;}
+        int first=row;while(row<height_&&changedRows_[row])++row;
+        size_t offset=size_t(first)*width_*4;
+        memcpy(presentation_.data()+offset,pixels_.data()+offset,size_t(row-first)*width_*4);
+        std::fill(changedRows_.begin()+first,changedRows_.begin()+row,false);
+    }
     if (!window_) return 0; // Keep the completed picture until the TextureView surface is ready.
     // TextureView may resize or replace its surface while the user zooms or switches apps.
     // Reassert stream buffer dimensions and skip transient presentation failures; decoding
@@ -142,11 +152,11 @@ int VideoDecoder::present() {
         return 0;
     }
     if (buffer.stride == width_) {
-        memcpy(buffer.bits, pixels_.data(), size_t(width_) * height_ * 4);
+        memcpy(buffer.bits, presentation_.data(), size_t(width_) * height_ * 4);
     } else {
         for (int row = 0; row < height_; row++)
             memcpy(static_cast<uint8_t*>(buffer.bits) + size_t(row) * buffer.stride * 4,
-                pixels_.data() + size_t(row) * width_ * 4, size_t(width_) * 4);
+                presentation_.data() + size_t(row) * width_ * 4, size_t(width_) * 4);
     }
     if (ANativeWindow_unlockAndPost(window_) != 0) { surfaceWidth_=surfaceHeight_=0; return 0; }
     dirty_ = false;
