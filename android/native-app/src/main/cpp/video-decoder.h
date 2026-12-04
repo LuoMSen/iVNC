@@ -7,6 +7,7 @@
 #include <atomic>
 #include <vector>
 #include "gpu-stripe-mailbox.h"
+#include "gpu-renderer.h"
 extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libswscale/swscale.h>
@@ -39,6 +40,8 @@ private:
     GpuStripeMailbox gpuMailbox_;
     bool gpuCapture_=false; // guarded by the decoder lock
     std::atomic<bool> gpuCaptureFailed_{false};
+    GpuRenderer gpu_;
+    bool gpuActive_=false, gpuDisabled_=false;
     bool dirty_ = false;
     bool prepared_ = false;
     AVCodecContext* codec_ = nullptr;
