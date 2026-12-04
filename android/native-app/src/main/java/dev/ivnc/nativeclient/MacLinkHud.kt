@@ -28,6 +28,7 @@ class MacLinkHud(private val activity:Activity,private val root:FrameLayout){
     private var compact by mutableStateOf(prefs.getBoolean("compact-v2",true))
     private var x=prefs.getFloat("x",0f).coerceIn(0f,1f)
     private var y=prefs.getFloat("y",0f).coerceIn(0f,1f)
+    private val layoutListener=View.OnLayoutChangeListener{_,_,_,_,_,_,_,_,_->place()}
     private var dragX=0f
     private var dragY=0f
     private val zh=activity.resources.configuration.locales[0].language=="zh"
@@ -36,7 +37,11 @@ class MacLinkHud(private val activity:Activity,private val root:FrameLayout){
         view.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
         view.visibility=View.GONE
         root.addView(view,FrameLayout.LayoutParams(-2,-2,Gravity.TOP or Gravity.LEFT))
-        root.addOnLayoutChangeListener{_,_,_,_,_,_,_,_,_->place()}
+        root.addOnLayoutChangeListener(layoutListener)
+        view.addOnAttachStateChangeListener(object:View.OnAttachStateChangeListener{
+            override fun onViewAttachedToWindow(v:View){root.removeOnLayoutChangeListener(layoutListener);root.addOnLayoutChangeListener(layoutListener)}
+            override fun onViewDetachedFromWindow(v:View){root.removeOnLayoutChangeListener(layoutListener)}
+        })
         view.addOnLayoutChangeListener{_,_,_,_,_,_,_,_,_->place()}
         view.setContent{
             MaterialTheme(colorScheme=darkColorScheme()){
@@ -55,7 +60,7 @@ class MacLinkHud(private val activity:Activity,private val root:FrameLayout){
                             }
                         }
                         val lines=report.lines().drop(1)
-                        val shown=if(compact)lines.filter{line->listOf("HPSS 协商视频","HPSS negotiated video","接收帧率","Received frames","平板屏幕","Pad display","画面提交","Surface posts","解码调用","Decode call").any{line.startsWith(it)}} else lines
+                        val shown=if(compact)lines.filter{line->listOf("HPSS 协商视频","HPSS negotiated video","接收帧率","Received frames","平板屏幕","Pad display","画面提交","Surface posts","解码调用","Decode call","音频包 / 跳过","Audio packets / skipped").any{line.startsWith(it)}} else lines
                         Column(Modifier.weight(1f,fill=false).verticalScroll(rememberScrollState())){shown.forEach{Text(it,color=Color(0xffedf1f7),fontSize=12.sp,fontFamily=FontFamily.Monospace)}}
                     }
                 }
