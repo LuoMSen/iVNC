@@ -121,7 +121,7 @@ final class HighPerformance implements AutoCloseable {
     }
     /** Native TCP loop sends offers only after its encrypted record transition completes. */
     byte[] poll(){if(failed.get())throw new IllegalStateException("HP media failed");return control.poll();}
-    private void receive(int channel){byte[] buffer=new byte[2049];try{while(running){DatagramPacket packet=new DatagramPacket(buffer,buffer.length);sockets[channel].receive(packet);
+    private void receive(int channel){byte[] buffer=new byte[2049];DatagramPacket packet=new DatagramPacket(buffer,buffer.length);try{while(running){packet.setLength(buffer.length);sockets[channel].receive(packet);
         if(!peer.equals(packet.getAddress())||packet.getLength()>2048)continue;
         Datagram d=new Datagram(channel,Arrays.copyOf(buffer,packet.getLength()),System.nanoTime(),audioEpoch);
         if(channel==0){if(!audioQueue.offer(d)){if(audioQueue.poll()!=null)audioQueueDrops.incrementAndGet();if(!audioQueue.offer(d))audioQueueDrops.incrementAndGet();}}else if(!queue.offer(d)){queueDrops.incrementAndGet();continue;}if(channel==1)signal();
