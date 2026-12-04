@@ -89,8 +89,14 @@ int VideoDecoder::paint(int stripe) {
     if (!scaler_) return -6;
     const int matrix = frame_->colorspace == AVCOL_SPC_BT709 ? SWS_CS_ITU709 : SWS_CS_DEFAULT;
     const int* coefficients = sws_getCoefficients(matrix);
-    sws_setColorspaceDetails(scaler_, coefficients, frame_->color_range == AVCOL_RANGE_JPEG,
-        coefficients, 1, 0, 1 << 16, 1 << 16);
+    int *srcTable=nullptr,*dstTable=nullptr;
+    int srcRange=0,dstRange=0,brightness=0,contrast=0,saturation=0;
+    const int range=frame_->color_range == AVCOL_RANGE_JPEG;
+    if(sws_getColorspaceDetails(scaler_,&srcTable,&srcRange,&dstTable,&dstRange,&brightness,&contrast,&saturation)<0
+        || !srcTable || !dstTable || srcRange!=range || dstRange!=1
+        || brightness!=0 || contrast!=(1<<16) || saturation!=(1<<16)
+        || memcmp(srcTable,coefficients,4*sizeof(int))!=0 || memcmp(dstTable,coefficients,4*sizeof(int))!=0)
+        sws_setColorspaceDetails(scaler_, coefficients, range, coefficients, 1, 0, 1 << 16, 1 << 16);
     const bool padded = frame_->height > height_ - y;
     if (padded) {
         try { scratch_.resize(size_t(width_) * frame_->height * 4 + AV_INPUT_BUFFER_PADDING_SIZE); }
