@@ -59,7 +59,7 @@ final class HighPerformance implements AutoCloseable {
                     if(time-audioReportAt>=1000){
                         audioReportAt=time;
                         if(audioHighest>=0){byte[] report=audioOutgoing.protectRtcp(HpFeedback.report(audioLocalSsrc,audioSsrc,audioHighest,audioLsr,audioSenderAt==0?0:(time-audioSenderAt)*65536/1000));sockets[0].send(new DatagramPacket(report,report.length,peer,audioPort));}
-                        audioMetrics=" hp_audio_packets="+audioPackets+" hp_audio_bytes="+audioBytes+" hp_audio_pt="+audioPayload+" hp_audio_ts_step="+audioTimestampStep+(audioDecoder==null?"":audioDecoder.metrics())+" hp_audio_attempts="+audioAttempts+" hp_audio_net_drops="+audioQueueDrops.get()+" hp_audio_net_wait_ms="+String.format(java.util.Locale.ROOT,"%.2f",audioWaitNs/1000000.0/Math.max(1,audioWaitSamples))+" hp_audio_net_max_ms="+String.format(java.util.Locale.ROOT,"%.2f",audioWaitMaxNs/1000000.0);
+                        audioMetrics=" hp_audio_video_protection="+(audioProtectionActive?1:0)+" hp_audio_packets="+audioPackets+" hp_audio_bytes="+audioBytes+" hp_audio_pt="+audioPayload+" hp_audio_ts_step="+audioTimestampStep+(audioDecoder==null?"":audioDecoder.metrics())+" hp_audio_attempts="+audioAttempts+" hp_audio_net_drops="+audioQueueDrops.get()+" hp_audio_net_wait_ms="+String.format(java.util.Locale.ROOT,"%.2f",audioWaitNs/1000000.0/Math.max(1,audioWaitSamples))+" hp_audio_net_max_ms="+String.format(java.util.Locale.ROOT,"%.2f",audioWaitMaxNs/1000000.0);
                         audioWaitNs=audioWaitSamples=audioWaitMaxNs=0;
                     }
                 }
@@ -192,6 +192,7 @@ final class HighPerformance implements AutoCloseable {
         receivedFrames.add(picture.frame());
         if(!decodeQueue.offer(audioEpoch,picture)){decodeQueueOverflows++;decoderRecoveryPending=true;}
     }
+    private volatile boolean audioProtectionActive;
     private void pumpRender(){
         long audioProtectionUntilNs=0;
         boolean audioProtection=false;
@@ -203,6 +204,7 @@ final class HighPerformance implements AutoCloseable {
             if(!buffers.adaptive()){audioProtection=false;audioProtectionUntilNs=0;}
             else if(audioDepth>=8){audioProtection=true;audioProtectionUntilNs=begin+1000000000L;}
             else if(audioProtection&&audioDepth<=2&&begin>=audioProtectionUntilNs){audioProtection=false;}
+            audioProtectionActive=audioProtection;
             long interval=(catchUp||audioProtection)?postIntervalNs*2:postIntervalNs;
             nextPostNs=nextPostNs==0||begin-nextPostNs>=interval?begin+interval:nextPostNs+interval;
             synchronized(renderGate){
