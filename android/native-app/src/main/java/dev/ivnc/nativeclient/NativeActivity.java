@@ -150,7 +150,7 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
     private EditText host,port,user,password;
     private android.widget.CheckBox compatibility,highPerformance;
     @Override public void onCreate(Bundle state){
-        super.onCreate(state);
+        super.onCreate(state);HpAudioOutput.settings(getSharedPreferences("maclink-audio",0).getInt("volume",100),getSharedPreferences("maclink-audio",0).getBoolean("mute",false));
         android.content.SharedPreferences displayPrefs=getSharedPreferences("maclink-display",0);
         try{HpOffer.displayRequest=new HpOffer.DisplayRequest(displayPrefs.getInt("width",1920),displayPrefs.getInt("height",1080),displayPrefs.getInt("hz",60),displayPrefs.getBoolean("retina",false));}
         catch(IllegalArgumentException invalid){HpOffer.displayRequest=new HpOffer.DisplayRequest(1920,1080,60);}
@@ -342,6 +342,15 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
         });
         if(!accepted){snapshotBusy=false;android.widget.Toast.makeText(this,tr("Snapshot unavailable","截图暂不可用"),0).show();}
     }
+    private void showAudioSettings(){
+        android.content.SharedPreferences p=getSharedPreferences("maclink-audio",0);
+        android.widget.LinearLayout panel=new android.widget.LinearLayout(this);panel.setOrientation(1);panel.setPadding(24,12,24,12);
+        android.widget.CheckBox mute=new android.widget.CheckBox(this);mute.setText(tr("Mute remote audio","远程声音静音"));mute.setChecked(p.getBoolean("mute",false));panel.addView(mute);
+        android.widget.SeekBar gain=new android.widget.SeekBar(this);gain.setMax(100);gain.setProgress(p.getInt("volume",100));panel.addView(gain);
+        Runnable apply=()->{HpAudioOutput.settings(gain.getProgress(),mute.isChecked());p.edit().putInt("volume",gain.getProgress()).putBoolean("mute",mute.isChecked()).apply();};
+        mute.setOnCheckedChangeListener((b,v)->apply.run());gain.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(android.widget.SeekBar b,int v,boolean user){if(user)apply.run();}public void onStartTrackingTouch(android.widget.SeekBar b){}public void onStopTrackingTouch(android.widget.SeekBar b){}});
+        new AlertDialog.Builder(this).setTitle(tr("Remote audio","远程声音")).setView(panel).setPositiveButton(tr("Close","关闭"),null).show();
+    }
     private void viewerAction(String action){
         switch(action){
             case "input-mode":trackpad.setDirect(!trackpad.direct());touchActive=false;break;
@@ -409,6 +418,7 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
             }
             case "hide-toolbar":if(composeViewer!=null)composeViewer.setHidden(true);break;
             case "immersive-view":hudEnabled=false;getSharedPreferences("maclink-video",0).edit().putBoolean("live-hud",false).apply();refreshHud();if(composeViewer!=null)composeViewer.setHidden(true);break;
+            case "audio-settings":showAudioSettings();break;
             case "hud":hudEnabled=!hudEnabled;getSharedPreferences("maclink-video",0).edit().putBoolean("live-hud",hudEnabled).apply();refreshHud();break;
             case "snapshot":exportSnapshot();break;
             case "performance":if(performancePanel==null)performancePanel=new PerformancePanel(this);performancePanel.show();break;
