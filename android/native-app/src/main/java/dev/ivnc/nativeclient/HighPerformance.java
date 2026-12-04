@@ -15,6 +15,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 final class HighPerformance implements AutoCloseable {
     private record Datagram(int channel,byte[] bytes,long receivedNs,long epoch){}
     private volatile long audioEpoch;
+    private final AtomicBoolean closed=new AtomicBoolean();
     private final Surface surface;private final NativeRfb.Events events;private final InetAddress peer;
     private final DatagramSocket[] sockets=new DatagramSocket[2];private final int[] ports={5900,5901};
     private final MediaBufferSettings.Config buffers=MediaBufferSettings.current;
@@ -106,6 +107,7 @@ final class HighPerformance implements AutoCloseable {
     /** Called only for metadata rectangles; no packet/key bytes enter the diagnostic callback. */
     void message(int encoding,byte[] body){
         try{synchronized(state){
+            if(!running||failed.get())return;
             if(encoding==1110){if(body.length<16)throw new IllegalArgumentException("HP message 1");newOffer();}
             else if(body.length>=20&&HpWire.u16(body,0)==1){ports[0]=HpWire.u16(body,8);ports[1]=HpWire.u16(body,14);if(ports[0]<1||ports[1]<1)throw new IllegalArgumentException("HP port");if(offer!=null)newOffer();}
             else {if(offer==null)throw new IllegalArgumentException("HP unsolicited answer");answer=HpOffer.answer(body);events.event("status","HP audio negotiation:"+answer.audioMetadata());incoming=new HpSrtp[2];outgoing=new HpSrtp[2];incoming[1]=HpSrtp.from(offer.keys[1],true);outgoing[1]=HpSrtp.from(offer.keys[1],false);synchronized(audioLock){audioIncoming=HpSrtp.from(offer.keys[0],true);audioOutgoing=HpSrtp.from(offer.keys[0],false);audioSsrc=answer.audioSsrc();audioLocalSsrc=offer.ssrc[0];audioPort=ports[0];audioLastTimestamp=-1;audioPayload=-1;audioHighest=-1;audioLsr=audioSenderAt=audioReportAt=0;}assembler=new HpVideo(answer.videoSsrc(),answer.stripes(),this::picture);started=lastPicture=lastPacket=lastVideoPacket=lastVideoControl=now();events.event("size",answer.width()+","+answer.height());events.event("status","High Performance waiting for HEVC pictures");}
@@ -169,6 +171,6 @@ final class HighPerformance implements AutoCloseable {
     private void send(int channel,byte[] plain)throws Exception{byte[] bytes=outgoing[channel].protectRtcp(plain);sockets[channel].send(new DatagramPacket(bytes,bytes.length,peer,ports[channel]));}
     private void clearControl(){byte[] bytes;while((bytes=control.poll())!=null)Arrays.fill(bytes,(byte)0);}
     private void resetCrypto(){synchronized(audioLock){audioEpoch++;audioAttempts=0;audioAttemptAt=0;if(audioDecoder!=null){audioDecoder.close();audioDecoder=null;}if(audioIncoming!=null)audioIncoming.close();if(audioOutgoing!=null)audioOutgoing.close();audioIncoming=audioOutgoing=null;audioQueue.clear();audioMetrics="";audioWaitNs=audioWaitSamples=audioWaitMaxNs=0;}if(incoming!=null)for(HpSrtp context:incoming)if(context!=null)context.close();if(outgoing!=null)for(HpSrtp context:outgoing)if(context!=null)context.close();incoming=outgoing=null;}
-    private void fail(String message){if(failed.compareAndSet(false,true))events.event("error",message);}
-    @Override public void close(){running=false;active.compareAndSet(this,null);for(DatagramSocket socket:sockets)socket.close();audioWorker.interrupt();worker.interrupt();try{audioWorker.join(1000);worker.join(5000);}catch(InterruptedException ignored){}clearControl();}
+    private void fail(String message){if(running&&failed.compareAndSet(false,true)){for(DatagramSocket socket:sockets)if(socket!=null)socket.close();audioWorker.interrupt();signal();events.event("error",message);}}
+    @Override public void close(){if(!closed.compareAndSet(false,true))return;running=false;active.compareAndSet(this,null);for(DatagramSocket socket:sockets)socket.close();audioWorker.interrupt();worker.interrupt();try{if(Thread.currentThread()!=audioWorker)audioWorker.join(1000);if(Thread.currentThread()!=worker)worker.join(5000);}catch(InterruptedException ignored){Thread.currentThread().interrupt();}clearControl();}
 }
