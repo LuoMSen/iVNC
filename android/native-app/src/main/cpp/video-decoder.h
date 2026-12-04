@@ -20,6 +20,8 @@ public:
     int decode(const uint8_t* bytes, int size, int64_t timestamp, int stripe, bool render = true);
     // Posts the latest composition once; unchanged stripes retain their previous pixels.
     int present();
+    void dimensions(int* out) const;
+    int decodedWidth_=0, decodedHeight_=0, surfaceWidth_=0, surfaceHeight_=0;
 private:
     int paint(int stripe);
     int width_, height_, stripes_;
