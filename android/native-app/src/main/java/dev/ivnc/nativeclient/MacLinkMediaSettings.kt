@@ -1,0 +1,87 @@
+package dev.ivnc.nativeclient
+
+import androidx.activity.ComponentActivity
+import androidx.activity.ComponentDialog
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
+
+object MacLinkMediaSettings {
+    private fun show(activity:ComponentActivity, content:@Composable (ComponentDialog,(String,String)->String)->Unit){
+        if(activity.isFinishing || activity.isDestroyed)return
+        val host=ComponentDialog(activity)
+        val zh=activity.resources.configuration.locales[0].language=="zh"
+        val view=ComposeView(host.context)
+        view.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
+        view.setContent{
+            MaterialTheme(colorScheme=darkColorScheme(primary=Color(0xff3679e8),surface=Color(0xff20242c))){
+                Surface(shape=RoundedCornerShape(22.dp)){
+                    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+                        content(host){en,cn->if(zh)cn else en}
+                    }
+                }
+            }
+        }
+        host.setContentView(view)
+        host.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        host.show()
+        val d=activity.resources.displayMetrics
+        host.window?.setLayout(minOf((480*d.density).toInt(),(d.widthPixels-32*d.density).toInt().coerceAtLeast(1)),-2)
+    }
+    @JvmStatic fun buffers(activity:ComponentActivity)=show(activity){host,tr->
+        val c=remember{MediaBufferSettings.current}
+        var video by remember{mutableIntStateOf(c.videoMb())}
+        var delay by remember{mutableIntStateOf(c.videoDelayMs())}
+        var audio by remember{mutableIntStateOf(c.audioMs())}
+        var adaptive by remember{mutableStateOf(c.adaptive())}
+        Text(tr("Media buffers","媒体缓存"),fontSize=22.sp)
+        val presets=listOf(Triple(8,50,200),Triple(16,100,500),Triple(32,250,1000))
+        val labels=listOf(tr("Low latency","低延迟"),tr("Balanced","均衡"),tr("Stable","稳定"))
+        Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+            presets.forEachIndexed{i,p->
+                FilterChip(selected=video==p.first&&delay==p.second&&audio==p.third,onClick={video=p.first;delay=p.second;audio=p.third},label={Text(labels[i])})
+            }
+        }
+        Text(tr("Video capacity","视频缓存容量")+" · "+video+" MiB")
+        Slider(video.toFloat(),{video=it.roundToInt()},valueRange=4f..64f,steps=59)
+        Text(tr("Video queue warning target","视频排队警告目标")+" · "+delay+" ms")
+        Slider(delay.toFloat(),{delay=it.roundToInt()},valueRange=20f..500f)
+        Text(tr("Audio capacity","音频缓存容量")+" · "+audio+" ms")
+        Slider(audio.toFloat(),{audio=it.roundToInt()},valueRange=200f..2000f)
+        Row(verticalAlignment=Alignment.CenterVertically){
+            Text(tr("Adaptive media buffering","自适应音视频缓冲"),Modifier.weight(1f))
+            Switch(adaptive,{adaptive=it})
+        }
+        Text(tr("Capacity is not fixed playback delay. Changes apply on next connection.","容量不等于固定播放延迟，下次连接生效。"),color=Color(0xff9ca8ba))
+        Row(horizontalArrangement=Arrangement.spacedBy(12.dp)){
+            OutlinedButton(onClick={host.dismiss()},modifier=Modifier.weight(1f)){Text(tr("Cancel","取消"))}
+            Button(onClick={MediaBufferSettings.save(activity,MediaBufferSettings.Config(video,delay,audio,adaptive));host.dismiss()},modifier=Modifier.weight(1f)){Text(tr("Save","保存"))}
+        }
+    }
+    @JvmStatic fun audio(activity:ComponentActivity)=show(activity){host,tr->
+        val prefs=remember{activity.getSharedPreferences("maclink-audio",0)}
+        var volume by remember{mutableIntStateOf(prefs.getInt("volume",100).coerceIn(0,100))}
+        var mute by remember{mutableStateOf(prefs.getBoolean("mute",false))}
+        fun apply(){HpAudioOutput.settings(volume,mute);prefs.edit().putInt("volume",volume).putBoolean("mute",mute).apply()}
+        Text(tr("Remote audio","远程声音"),fontSize=22.sp)
+        Row(verticalAlignment=Alignment.CenterVertically){
+            Text(tr("Mute remote audio","远程声音静音"),Modifier.weight(1f))
+            Switch(mute,{mute=it;apply()})
+        }
+        Text(tr("Volume","音量")+" · "+volume+"%")
+        Slider(volume.toFloat(),{volume=it.roundToInt();apply()},valueRange=0f..100f)
+        Text(tr("Changes apply immediately.","设置立即生效。"),color=Color(0xff9ca8ba))
+        Button(onClick={host.dismiss()},modifier=Modifier.fillMaxWidth()){Text(tr("Close","关闭"))}
+    }
+}
