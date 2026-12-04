@@ -204,6 +204,7 @@ final class HighPerformance implements AutoCloseable {
                 long startedNs=System.nanoTime();
                 int flags=NativeVideo.present(handle);long completed=System.nanoTime();
                 if(flags<0)throw new IllegalStateException("HP presentation");
+                if(flags==0)continue; // No new composition was posted; do not enqueue an idle completion.
                 if(!renderResults.offer(new RenderResult(epoch,flags,completed-startedNs,completed)))throw new IllegalStateException("HP render result overflow");
             }
             signal();
