@@ -13,6 +13,7 @@ final class HpAudioClock {
     long advance(long nextIndex,long nextTimestamp){
         if(index<0){index=nextIndex;timestamp=nextTimestamp;return 0;}
         if(nextIndex<=index)return pts;
+        long previousStep=step;
         long gap=nextIndex-index;
         long delta=(nextTimestamp-timestamp)&0xffffffffL;
         if(timestamp>=0&&nextTimestamp>=0&&gap<=50&&delta%gap==0){
@@ -25,7 +26,7 @@ final class HpAudioClock {
         long elapsed=Math.min(gap,250)*20000L;
         if(step>0&&timestamp>=0&&nextTimestamp>=0&&gap<=250&&delta>0&&Math.abs(delta-gap*step)<=step/4)
             elapsed=delta*20000L/step;
-        if(step>0&&timestamp>=0&&nextTimestamp>=0&&gap<=50&&delta>0&&Math.abs(delta-gap*step)<=gap*step/20){
+        if(step>0&&step==previousStep&&timestamp>=0&&nextTimestamp>=0&&gap<=50&&delta>0&&Math.abs(delta-gap*step)<=gap*step/20){
             windowTicks+=delta;windowUnits+=gap;
             if(windowUnits>=500){long expected=windowUnits*step;driftPpm=(windowTicks-expected)*1000000L/expected;driftReady=true;windowTicks=windowUnits=0;}
         }else{windowTicks=windowUnits=0;driftReady=false;}
