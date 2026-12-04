@@ -8,6 +8,7 @@ import java.util.concurrent.TimeUnit;
 
 /** PCM sink only. Callers must decode and validate negotiated audio before enqueueing. */
 final class HpAudioOutput implements AutoCloseable {
+    private final MediaBufferSettings.Config buffers=MediaBufferSettings.current;
     private final ArrayBlockingQueue<byte[]> queue=new ArrayBlockingQueue<>(8);
     private final Thread worker;
     private volatile boolean running=true;
@@ -42,19 +43,19 @@ final class HpAudioOutput implements AutoCloseable {
             if(min<=0)return;
             track=new AudioTrack.Builder().setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
                 .setAudioFormat(new AudioFormat.Builder().setSampleRate(rate).setChannelMask(mask).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
-                .setBufferSizeInBytes(Math.max(min,rate*channels*2/5)).setTransferMode(AudioTrack.MODE_STREAM).setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY).build();
+                .setBufferSizeInBytes(Math.max(min,rate*channels*2*buffers.audioMs()/1000)).setTransferMode(AudioTrack.MODE_STREAM).setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY).build();
             if(track.getState()!=AudioTrack.STATE_INITIALIZED)return;
             int frameBytes=channels*2;
-            int targetFrames=Math.min(track.getBufferCapacityInFrames(),rate*80/1000);
+            int targetFrames=Math.min(track.getBufferCapacityInFrames(),rate*(buffers.audioMs()>=1000?200:buffers.audioMs()>=500?120:80)/1000);
             int actual=track.setBufferSizeInFrames(targetFrames);
             bufferMs=(actual>0?actual:track.getBufferSizeInFrames())*1000/rate;
-            if(android.os.Build.VERSION.SDK_INT>=31)track.setStartThresholdInFrames(Math.max(1,Math.min(track.getBufferSizeInFrames(),rate*40/1000)));
+            if(android.os.Build.VERSION.SDK_INT>=31)track.setStartThresholdInFrames(Math.max(1,Math.min(track.getBufferSizeInFrames(),rate*(buffers.audioMs()>=1000?100:buffers.audioMs()>=500?60:40)/1000)));
             track.play();
             int previousUnderruns=track.getUnderrunCount();long lastGrow=0;
             while(running){
                 track.setVolume(muted?0f:volume);underruns=track.getUnderrunCount();
                 long now=android.os.SystemClock.elapsedRealtime();
-                if(underruns>previousUnderruns&&now-lastGrow>=1000){int grown=track.setBufferSizeInFrames(Math.min(track.getBufferCapacityInFrames(),track.getBufferSizeInFrames()+rate*20/1000));if(grown>0)bufferMs=grown*1000/rate;lastGrow=now;}
+                if(buffers.adaptive()&&underruns>previousUnderruns&&now-lastGrow>=1000){int grown=track.setBufferSizeInFrames(Math.min(track.getBufferCapacityInFrames(),track.getBufferSizeInFrames()+rate*20/1000));if(grown>0)bufferMs=grown*1000/rate;lastGrow=now;}
                 previousUnderruns=underruns;long queued=0;for(byte[] block:queue)queued+=block.length;queuedMs=(int)(queued*1000/(rate*frameBytes));
                 byte[] pcm=queue.poll(50,TimeUnit.MILLISECONDS);if(pcm==null)continue;
                 int at=0;
