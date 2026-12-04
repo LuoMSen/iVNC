@@ -128,6 +128,7 @@ int VideoDecoder::paint(int stripe) {
     decodedWidth_=frame_->width; decodedHeight_=frame_->height;
     std::fill(changedRows_.begin()+y,changedRows_.begin()+std::min(height_,y+frame_->height),true);
     seen_[stripe] = true;
+    if(gpuDisabled_.load()&&gpuCapture_){gpuCapture_=false;gpuMailbox_.clear();}
     if(gpuCapture_&&!gpuMailbox_.publish(stripe,frame_)){
         gpuCaptureFailed_.store(true);
         gpuCapture_=false;
@@ -158,7 +159,7 @@ int VideoDecoder::preparePresentation() {
     prepared_=true;
     dirty_=false;
 #ifdef MACLINK_EXPERIMENTAL_GPU
-    if(!gpuCaptureFailed_.load())gpuCapture_=true;
+    if(!gpuDisabled_.load()&&!gpuCaptureFailed_.load())gpuCapture_=true;
 #endif
     return 1;
 }
@@ -185,6 +186,7 @@ int VideoDecoder::postPrepared() {
         if(ok)ok=gpu_.detach();
         if(ok){gpuActive_=true;gpuReseed_=false;prepared_=false;surfaceWidth_=width_;surfaceHeight_=height_;return 0x10000;}
         gpu_.close();gpuActive_=false;gpuDisabled_=true;
+        gpuMailbox_.clear();gpuBatch_={};
         surfaceWidth_=0;surfaceHeight_=0;
     }
 #endif
