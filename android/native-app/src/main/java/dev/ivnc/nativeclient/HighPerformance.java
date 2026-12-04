@@ -43,7 +43,7 @@ final class HighPerformance implements AutoCloseable {
     private final java.util.HashSet<Integer> receivedFrames=new java.util.HashSet<>();
     private long sampleAt=now(),samplePosts,samplePictures,sampleDecoded,decodeNs,presentNs,presentCalls,decodeCalls,queueWaitNs,queueSamples,queuePeak;
     private final java.util.concurrent.atomic.AtomicLong queueDrops=new java.util.concurrent.atomic.AtomicLong();
-    private HpAudioDecoder audioDecoder;
+    private HpAudioDecoder audioDecoder;private int audioAttempts;private long audioAttemptAt;
     private long audioPackets,audioBytes,audioLastTimestamp=-1;private int audioPayload=-1;private long audioTimestampStep;
     private long decodeErrors;private int consecutiveDecodeErrors;private boolean decoderRecoveryPending;
     private long lastVideoPacket=now(),lastVideoControl=now(),lastRecoveryAt;
@@ -101,7 +101,7 @@ final class HighPerformance implements AutoCloseable {
         queueWaitNs+=System.nanoTime()-datagram.receivedNs();queueSamples++;queuePeak=Math.max(queuePeak,queue.size()+1);int channel=datagram.channel();byte[] bytes=datagram.bytes();if(bytes.length<2)return;
         if((bytes[1]&255)>=192&&(bytes[1]&255)<=223){byte[] plain=incoming[channel].rtcp(bytes);if(plain==null){authFailures++;return;}if(channel==1)lastVideoControl=now();if(plain.length>=16&&(plain[1]&255)==200){lsr[channel]=HpWire.u32(plain,10);senderAt[channel]=now();}return;}
         HpSrtp.Rtp rtp=incoming[channel].rtp(bytes);if(rtp==null){authFailures++;return;}lastPacket=now();
-        if(channel==0){if(rtp.ssrc()!=answer.audioSsrc())return;highest[0]=Math.max(highest[0],HpSrtp.extend(highest[0],rtp.seq()));audioPackets++;audioBytes+=rtp.payload().length;if(audioLastTimestamp>=0)audioTimestampStep=(rtp.timestamp()-audioLastTimestamp)&0xffffffffL;audioLastTimestamp=rtp.timestamp();if(rtp.payloadType()==101){if(audioDecoder==null)audioDecoder=new HpAudioDecoder(message->events.event("status",message));audioDecoder.offer(rtp.payload());}if(audioPayload!=rtp.payloadType()){audioPayload=rtp.payloadType();events.event("status","HP audio RTP: payload_type="+audioPayload+" payload_bytes="+rtp.payload().length+" extension_bytes="+rtp.extension().length);}return;}
+        if(channel==0){if(rtp.ssrc()!=answer.audioSsrc())return;highest[0]=Math.max(highest[0],HpSrtp.extend(highest[0],rtp.seq()));audioPackets++;audioBytes+=rtp.payload().length;if(audioLastTimestamp>=0)audioTimestampStep=(rtp.timestamp()-audioLastTimestamp)&0xffffffffL;audioLastTimestamp=rtp.timestamp();if(rtp.payloadType()==101){if((audioDecoder==null||!audioDecoder.alive())&&audioAttempts<3&&(audioAttempts==0||now()-audioAttemptAt>=5000)){if(audioDecoder!=null)audioDecoder.close();audioAttempts++;audioAttemptAt=now();audioDecoder=new HpAudioDecoder(message->events.event("status",message));}if(audioDecoder!=null)audioDecoder.offer(rtp.seq(),rtp.payload());}if(audioPayload!=rtp.payloadType()){audioPayload=rtp.payloadType();events.event("status","HP audio RTP: payload_type="+audioPayload+" payload_bytes="+rtp.payload().length+" extension_bytes="+rtp.extension().length);}return;}
         lastVideoPacket=now();if(rtp.payloadType()!=100)throw new IllegalArgumentException("HP unsupported video payload");packets++;if(rtp.ssrc()==answer.videoSsrc())highest[1]=Math.max(highest[1],HpSrtp.extend(highest[1],rtp.seq()));assembler.push(rtp,now());
     }
     private void picture(HpVideo.Picture picture){
@@ -121,7 +121,7 @@ final class HighPerformance implements AutoCloseable {
     }
     private void send(int channel,byte[] plain)throws Exception{byte[] bytes=outgoing[channel].protectRtcp(plain);sockets[channel].send(new DatagramPacket(bytes,bytes.length,peer,ports[channel]));}
     private void clearControl(){byte[] bytes;while((bytes=control.poll())!=null)Arrays.fill(bytes,(byte)0);}
-    private void resetCrypto(){if(audioDecoder!=null){audioDecoder.close();audioDecoder=null;}if(incoming!=null)for(HpSrtp context:incoming)if(context!=null)context.close();if(outgoing!=null)for(HpSrtp context:outgoing)if(context!=null)context.close();incoming=outgoing=null;}
+    private void resetCrypto(){audioAttempts=0;audioAttemptAt=0;if(audioDecoder!=null){audioDecoder.close();audioDecoder=null;}if(incoming!=null)for(HpSrtp context:incoming)if(context!=null)context.close();if(outgoing!=null)for(HpSrtp context:outgoing)if(context!=null)context.close();incoming=outgoing=null;}
     private void fail(String message){if(failed.compareAndSet(false,true))events.event("error",message);}
     @Override public void close(){running=false;active.compareAndSet(this,null);for(DatagramSocket socket:sockets)socket.close();worker.interrupt();try{worker.join(5000);}catch(InterruptedException ignored){}clearControl();}
 }
