@@ -21,6 +21,7 @@ public:
     // Posts the latest composition once; unchanged stripes retain their previous pixels.
     int present();
     void dimensions(int* out) const;
+    const uint8_t* snapshot(int& width,int& height) const;
     int decodedWidth_=0, decodedHeight_=0, surfaceWidth_=0, surfaceHeight_=0;
 private:
     int paint(int stripe);
