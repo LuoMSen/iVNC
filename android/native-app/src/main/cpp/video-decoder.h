@@ -32,8 +32,9 @@ private:
     AVFrame* frame_ = nullptr;
     SwsContext* scaler_ = nullptr;
     ANativeWindow* window_ = nullptr;
-    std::vector<uint8_t> pixels_, scratch_;
+    std::vector<uint8_t> pixels_, scratch_, presentation_;
     std::vector<bool> seen_;
+    std::vector<bool> changedRows_;
     struct Pending { int64_t timestamp=0; int stripe=0; bool used=false; };
     std::array<Pending,128> pending_{};
 };
