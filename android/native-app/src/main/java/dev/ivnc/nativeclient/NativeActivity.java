@@ -83,6 +83,7 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
     }
     private DebugLog debugLog;
     private AlertDialog debugDialog,connectionPanel;
+    private PerformancePanel performancePanel;
     private int width=1920,height=1080;
     private float cursorX=960,cursorY=540;
     private NativeTrackpad trackpad;
@@ -214,6 +215,7 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
         connection.connect(new ConnectionProfile(address,selectedPort,username,secret,!compatibility.isChecked(),pipeline.isChecked(),remember.isChecked(),highPerformance.isChecked()));return true;
     }
     private void event(String kind,String value){
+        if(performancePanel==null)performancePanel=new PerformancePanel(this);
         if(kind.equals("cursor")){
             if(!touchActive&&android.os.SystemClock.uptimeMillis()-lastLocalPointerAt>=CURSOR_ECHO_GRACE_MS){
                 String[] position=value.split(",");cursorX=Math.max(0,Math.min(width-1,Float.parseFloat(position[0])));
@@ -226,7 +228,9 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
         debugLog.add(kind,kind.equals("metrics")?value+" "+renderer.counters():value);
         if(kind.equals("status")&&value.startsWith("Native standard VNC connected"))connected=true;
         if(kind.equals("error")||(kind.equals("status")&&value.equals("Native connection ended"))){connected=screenReady=false;clipboard.ready(false);trackpad.cancel();cursor.setVisibility(View.INVISIBLE);}
-        if(kind.equals("metrics")||kind.equals("protocol"))return;
+        if(kind.equals("metrics")){if(performancePanel!=null)performancePanel.update(value);return;}
+        if(performancePanel!=null&&(kind.equals("error")||(kind.equals("status")&&(value.startsWith("Connecting")||value.equals("Native connection ended")))))performancePanel.reset();
+        if(kind.equals("protocol"))return;
         if(kind.equals("error")){if(errorShown&&connection.state()!=NativeConnection.State.FAILED)return;errorShown=true;if(!synthetic){keyboardDock.hide();showHome();homeMessage.setText(value);}}
         else if(kind.equals("status")&&value.startsWith("Reconnecting in ")){errorShown=false;showHome();if(homeMessage!=null)homeMessage.setText(tr(value,"正在等待自动重连 · "+value.substring("Reconnecting in ".length())));}
         else if(kind.equals("status")&&value.startsWith("Connecting")){errorShown=false;hideHome();}
@@ -254,6 +258,7 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
             case "refresh":connection.input(NativeRfb::refresh);break;
             case "clipboard-get":clipboard.request();break;
             case "clipboard-send":clipboard.phone(true);break;
+            case "performance":if(performancePanel==null)performancePanel=new PerformancePanel(this);performancePanel.show();break;
             case "log":showDebugLog();break;
             case "pipeline":pipeline.setChecked(!pipeline.isChecked());break;
             case "pointer-settings":trackpad.cancel();PointerSettings.show(this,trackpad);break;
@@ -297,7 +302,7 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
     @Override public boolean dispatchKeyEvent(android.view.KeyEvent event){
         if(!connected||!screenReady||(home!=null&&home.getVisibility()==View.VISIBLE)||
             (connectionPanel!=null&&connectionPanel.isShowing())||
-            (debugDialog!=null&&debugDialog.isShowing())||
+            (debugDialog!=null&&debugDialog.isShowing())||(performancePanel!=null&&performancePanel.showing())||
             event.getDeviceId()<0||!event.isFromSource(android.view.InputDevice.SOURCE_KEYBOARD))
             return super.dispatchKeyEvent(event);
         int code=event.getKeyCode();
@@ -344,5 +349,5 @@ public final class NativeActivity extends Activity implements TextureView.Surfac
     @Override public void onWindowFocusChanged(boolean focused){super.onWindowFocusChanged(focused);if(focused)ViewerControls.immersive(this);else {releaseMouse();if(trackpad!=null)trackpad.cancel();touchActive=false;if(keyboardDock!=null)keyboardDock.stopRepeating();}if(clipboard!=null)clipboard.focus(focused&&resumed);}
     @Override protected void onResume(){super.onResume();resumed=true;clipboard.focus(hasWindowFocus());connection.foreground(true);}
     @Override protected void onPause(){resumed=false;clipboard.focus(false);offline();connection.foreground(false);super.onPause();}
-    @Override protected void onDestroy(){connection.close();saved.close();super.onDestroy();}
+    @Override protected void onDestroy(){if(performancePanel!=null)performancePanel.close();connection.close();saved.close();super.onDestroy();}
 }
