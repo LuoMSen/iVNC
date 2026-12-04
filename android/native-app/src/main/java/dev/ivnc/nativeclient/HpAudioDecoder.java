@@ -13,7 +13,7 @@ import java.util.function.Consumer;
  * Independent Android implementation; device codec compatibility is experimental.
  */
 final class HpAudioDecoder implements AutoCloseable {
-    private final HpAudioJitter queue=new HpAudioJitter();
+    private final HpAudioJitter queue=new HpAudioJitter(MediaBufferSettings.current.adaptive());
     private volatile boolean running=true;
     private final Thread worker;
     private final Consumer<String> status;
@@ -26,7 +26,7 @@ final class HpAudioDecoder implements AutoCloseable {
     }
     void offer(int seq,long timestamp,byte[] au){synchronized(queue){if(running&&au.length>0&&au.length<=4096)queue.offer(seq,timestamp,au);}}
     boolean alive(){return running;}
-    String metrics(){synchronized(queue){return " hp_audio_late="+queue.late+" hp_audio_skipped="+queue.skipped+" hp_audio_overflow="+queue.overflow+" hp_audio_pcm_bytes="+pcmBytes+" hp_audio_concealed_ms="+concealedMs+" hp_audio_clock_hz="+rtpClockRate+" hp_audio_cadence_ppm="+(rtpCadenceReady?Long.toString(rtpCadencePpm):"na")+" hp_audio_submitted="+submittedUnits+" hp_audio_decoded="+decodedUnits+" hp_audio_decoder_alive="+(running?1:0)+(outputMetrics());}}
+    String metrics(){synchronized(queue){return " hp_audio_jitter_wait_ms="+queue.targetWaitMs()+" hp_audio_late="+queue.late+" hp_audio_skipped="+queue.skipped+" hp_audio_overflow="+queue.overflow+" hp_audio_pcm_bytes="+pcmBytes+" hp_audio_concealed_ms="+concealedMs+" hp_audio_clock_hz="+rtpClockRate+" hp_audio_cadence_ppm="+(rtpCadenceReady?Long.toString(rtpCadencePpm):"na")+" hp_audio_submitted="+submittedUnits+" hp_audio_decoded="+decodedUnits+" hp_audio_decoder_alive="+(running?1:0)+(outputMetrics());}}
     private String outputMetrics(){HpAudioOutput output=sink;return output==null?"":output.metrics();}
     private void decode(){
         MediaCodec codec=null;HpAudioOutput output=null;
