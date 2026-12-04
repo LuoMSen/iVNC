@@ -21,7 +21,8 @@ final class HighPerformance implements AutoCloseable {
     private final AtomicBoolean failed=new AtomicBoolean();private volatile boolean running=true;private final Thread worker;
     private final Object state=new Object();private HpOffer offer;private HpOffer.Answer answer;private HpSrtp[] incoming,outgoing;private HpVideo assembler;private long decoder;
     // Disabled until an explicit experimental setting is wired in.
-    private boolean hardwareRequested=false;
+    static volatile boolean experimentalHardware=false;
+    private boolean hardwareRequested=experimentalHardware;
     private HardwareDesktop hardware;
     private HevcParameters parameters;
     private final java.util.ArrayDeque<HpVideo.Picture> hardwareQueue=new java.util.ArrayDeque<>();
@@ -64,7 +65,7 @@ final class HighPerformance implements AutoCloseable {
         try{while(running&&!failed.get()){
             synchronized(state){Datagram packet=answer==null?null:queue.poll();
                 if(answer!=null){try{ensureDecoder();int count=0;while(packet!=null){accept(packet);if(++count>=64)break;packet=queue.poll();}
-                    long time=now();assembler.tick(time);if(time-lastPost>=8){long begin=System.nanoTime();int rendered;if(hardwareRequested){try{if(hardware!=null){hardware.pump();flushHardware();}rendered=hardware!=null&&hardware.present()?0x10000:0;}catch(RuntimeException e){throw new HardwareFailure(e);}}else rendered=NativeVideo.present(decoder);presentNs+=System.nanoTime()-begin;presentCalls++;lastPost=time;if(rendered<0)throw new IllegalStateException("HP presentation");if((rendered&0x10000)!=0){posts++;if(posts==1||posts%30==0)events.event("frames",Long.toString(posts));}}
+                    long time=now();assembler.tick(time);if(time-lastPost>=8){long begin=System.nanoTime();int rendered;if(hardwareRequested){try{if(hardware!=null){hardware.pump();sampleDecoded+=hardware.takeDecoded();flushHardware();}rendered=hardware!=null&&hardware.present()?0x10000:0;}catch(RuntimeException e){throw new HardwareFailure(e);}}else rendered=NativeVideo.present(decoder);presentNs+=System.nanoTime()-begin;presentCalls++;lastPost=time;if(rendered<0)throw new IllegalStateException("HP presentation");if((rendered&0x10000)!=0){posts++;if(posts==1||posts%30==0)events.event("frames",Long.toString(posts));}}
                     feedback(time);
                     if(time-lastPicture>3000){if(hardwareRequested)throw new HardwareFailure(new IllegalStateException("Hardware stalled"));newOffer();events.event("status","High Performance stalled; restarting media");}
                     }catch(HardwareFailure failure){hardwareRequested=false;closeHardware();decoderFormat=null;events.event("status","Experimental hardware decode failed; restarting HPSS with FFmpeg");newOffer();}
@@ -115,7 +116,7 @@ final class HighPerformance implements AutoCloseable {
         if(time-lastRate>=50){lastRate=time;send(1,HpFeedback.rate(offer.ssrc[1],pictures,time-lastPacket,packets));}
         if(time-lastReport>=1000){lastReport=time;for(int i=0;i<2;i++)if(highest[i]>=0)send(i,HpFeedback.report(offer.ssrc[i],i==0?answer.audioSsrc():answer.videoSsrc(),highest[i],lsr[i],senderAt[i]==0?0:(time-senderAt[i])*65536/1000));
             long elapsed=Math.max(1,time-sampleAt);
-            events.event("metrics",String.format(java.util.Locale.ROOT,"hp_post_fps=%.1f hp_stripes_s=%.1f hp_decoded_stripes_s=%.1f hp_decode_ms=%.2f hp_present_ms=%.2f hp_queue_wait_ms=%.2f hp_queue_peak=%d",1000.0*(posts-samplePosts)/elapsed,1000.0*(pictures-samplePictures)/elapsed,1000.0*sampleDecoded/elapsed,decodeNs/1000000.0/Math.max(1,decodeCalls),presentNs/1000000.0/Math.max(1,presentCalls),queueWaitNs/1000000.0/Math.max(1,queueSamples),queuePeak));
+            events.event("metrics",String.format(java.util.Locale.ROOT,"hp_post_fps=%.1f hp_stripes_s=%.1f hp_decoded_stripes_s=%.1f hp_decode_ms=%.2f hp_present_ms=%.2f hp_queue_wait_ms=%.2f hp_queue_peak=%d hp_backend=%s",1000.0*(posts-samplePosts)/elapsed,1000.0*(pictures-samplePictures)/elapsed,1000.0*sampleDecoded/elapsed,decodeNs/1000000.0/Math.max(1,decodeCalls),presentNs/1000000.0/Math.max(1,presentCalls),queueWaitNs/1000000.0/Math.max(1,queueSamples),queuePeak,hardwareRequested?(hardware==null?"initializing":"MediaCodec"):"FFmpeg"));
             sampleAt=time;samplePosts=posts;samplePictures=pictures;sampleDecoded=decodeNs=presentNs=presentCalls=decodeCalls=queueWaitNs=queueSamples=queuePeak=0;
             events.event("metrics","hp_posts="+posts+" hp_pictures="+pictures+" hp_packets="+packets+" hp_auth_rejects="+authFailures+" hp_queue="+queue.size());}
     }
