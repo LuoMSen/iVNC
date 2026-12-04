@@ -53,16 +53,16 @@ void VideoDecoder::setWindow(ANativeWindow* window) {
 
 int VideoDecoder::decode(const uint8_t* bytes, int size, int64_t timestamp, int stripe, bool render) {
     if (!codec_ || stripe < 0 || stripe >= stripes_ || size < 1 || size > 4194304) return -1;
-    AVPacket* packet = av_packet_alloc();
-    if (!packet) return -2;
+    AVPacket storage{};
+    AVPacket* packet = &storage;
     int error = av_new_packet(packet, size);
-    if (error < 0) { av_packet_free(&packet); return error; }
+    if (error < 0) { av_packet_unref(packet); return error; }
     memcpy(packet->data, bytes, size); // av_new_packet supplies the required zero padding.
     packet->pts = packet->dts = timestamp;
     try { pending_[timestamp] = stripe; }
-    catch (...) { av_packet_free(&packet); return AVERROR(ENOMEM); }
+    catch (...) { av_packet_unref(packet); return AVERROR(ENOMEM); }
     error = avcodec_send_packet(codec_, packet);
-    av_packet_free(&packet);
+    av_packet_unref(packet);
     if (error < 0) { pending_.erase(timestamp); return error; }
     int result = 0;
     while ((error = avcodec_receive_frame(codec_, frame_)) >= 0) {
