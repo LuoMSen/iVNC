@@ -129,6 +129,38 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
     private AlertDialog debugDialog,connectionPanel;
     private PerformancePanel performancePanel;
     private ThermalMonitor thermalMonitor;
+    private String pendingPerformanceReport;
+    private final androidx.activity.result.ActivityResultLauncher<String> performanceDocument =
+        registerForActivityResult(new androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json"),
+            this::writePerformanceReport);
+    private void savePerformanceReport(String report){
+        if(pendingPerformanceReport!=null)return;
+        pendingPerformanceReport=report;
+        try{performanceDocument.launch("MacLink-performance-"+System.currentTimeMillis()+".json");}
+        catch(android.content.ActivityNotFoundException unavailable){
+            pendingPerformanceReport=null;
+            reportSaved(false);
+        }
+    }
+    private void writePerformanceReport(android.net.Uri uri){
+        String report=pendingPerformanceReport;
+        pendingPerformanceReport=null;
+        if(uri==null||report==null)return;
+        new Thread(()->{
+            boolean success;
+            try(var output=getContentResolver().openOutputStream(uri)){
+                if(output==null)throw new java.io.IOException("Missing document stream");
+                output.write(report.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                success=true;
+            }catch(java.io.IOException|RuntimeException error){success=false;}
+            boolean saved=success;
+            runOnUiThread(()->{if(!isDestroyed())reportSaved(saved);});
+        },"maclink-report-export").start();
+    }
+    private void reportSaved(boolean saved){
+        android.widget.Toast.makeText(this,saved?tr("Report saved","报告已保存"):
+            tr("Could not save the report","无法保存报告"),android.widget.Toast.LENGTH_SHORT).show();
+    }
     private MacLinkHud performanceHud;
     private final android.os.Handler hudHandler=new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable hudTick=new Runnable(){public void run(){sampleTextureRate();refreshHud();hudHandler.postDelayed(this,1000);}};
@@ -180,7 +212,9 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
     private EditText host,port,user,password;
     private android.widget.CheckBox compatibility,highPerformance;
     @Override public void onCreate(Bundle state){
-        super.onCreate(state);MediaBufferSettings.load(this);HpAudioOutput.settings(getSharedPreferences("maclink-audio",0).getInt("volume",100),getSharedPreferences("maclink-audio",0).getBoolean("mute",false));
+        super.onCreate(state);
+        if(state!=null)pendingPerformanceReport=state.getString("maclink-pending-performance-report");
+        MediaBufferSettings.load(this);HpAudioOutput.settings(getSharedPreferences("maclink-audio",0).getInt("volume",100),getSharedPreferences("maclink-audio",0).getBoolean("mute",false));
         android.content.SharedPreferences displayPrefs=getSharedPreferences("maclink-display",0);
         try{HpOffer.displayRequest=new HpOffer.DisplayRequest(displayPrefs.getInt("width",1920),displayPrefs.getInt("height",1080),displayPrefs.getInt("hz",60),displayPrefs.getBoolean("retina",false));}
         catch(IllegalArgumentException invalid){HpOffer.displayRequest=new HpOffer.DisplayRequest(1920,1080,60);}
@@ -197,7 +231,7 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
         debugLog=new DebugLog("iVNC Native "+version+" · "+android.os.Build.MANUFACTURER+" "+android.os.Build.MODEL+
             " · Android "+android.os.Build.VERSION.RELEASE+" (API "+android.os.Build.VERSION.SDK_INT+")");
         debugLog.attach(this);
-        performancePanel=new PerformancePanel(this);thermalMonitor=new ThermalMonitor(this,()->performancePanel.thermalChanged());hudEnabled=getSharedPreferences("maclink-video",0).getBoolean("live-hud",true);
+        performancePanel=new PerformancePanel(this,this::savePerformanceReport);thermalMonitor=new ThermalMonitor(this,()->performancePanel.thermalChanged());hudEnabled=getSharedPreferences("maclink-video",0).getBoolean("live-hud",true);
         FrameLayout root=new FrameLayout(this);
         root.setBackgroundColor(0xff080d14);
         texture=new TextureView(this);texture.setSurfaceTextureListener(this);renderer=new ViewportRenderer(texture);
@@ -314,7 +348,7 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
         connection.connect(new ConnectionProfile(address,selectedPort,username,secret,!compatibility.isChecked(),pipeline.isChecked(),remember.isChecked(),highPerformance.isChecked()));return true;
     }
     private void event(String kind,String value){
-        if(performancePanel==null)performancePanel=new PerformancePanel(this);
+        if(performancePanel==null)performancePanel=new PerformancePanel(this,this::savePerformanceReport);
         if(kind.equals("cursor")){
             if(!touchActive&&android.os.SystemClock.uptimeMillis()-lastLocalPointerAt>=CURSOR_ECHO_GRACE_MS){
                 String[] position=value.split(",");cursorX=Math.max(0,Math.min(width-1,Float.parseFloat(position[0])));
@@ -451,7 +485,7 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
             case "audio-settings":showAudioSettings();break;
             case "hud":hudEnabled=!hudEnabled;getSharedPreferences("maclink-video",0).edit().putBoolean("live-hud",hudEnabled).apply();refreshHud();break;
             case "snapshot":exportSnapshot();break;
-            case "performance":if(performancePanel==null)performancePanel=new PerformancePanel(this);performancePanel.show();break;
+            case "performance":if(performancePanel==null)performancePanel=new PerformancePanel(this,this::savePerformanceReport);performancePanel.show();break;
             case "log":showDebugLog();break;
             case "pipeline":pipeline.setChecked(!pipeline.isChecked());break;
             case "pointer-settings":trackpad.cancel();if(synthetic)PointerSettings.show(this,trackpad);else MacLinkInputSettings.show(this,trackpad::setPointerSpeed,trackpad::setScrollSpeed);break;
@@ -561,6 +595,10 @@ public final class NativeActivity extends androidx.activity.ComponentActivity im
         textureUpdates++;
     }
     @Override public void onWindowFocusChanged(boolean focused){super.onWindowFocusChanged(focused);if(focused)ViewerControls.immersive(this);else {releaseMouse();if(trackpad!=null)trackpad.cancel();touchActive=false;if(keyboardDock!=null)keyboardDock.stopRepeating();}if(clipboard!=null)clipboard.focus(focused&&resumed);}
+    @Override protected void onSaveInstanceState(Bundle state){
+        super.onSaveInstanceState(state);
+        state.putString("maclink-pending-performance-report",pendingPerformanceReport);
+    }
     @Override protected void onStart(){super.onStart();thermalMonitor.start();}
     @Override protected void onResume(){super.onResume();hudHandler.removeCallbacks(hudTick);hudHandler.post(hudTick);resumed=true;clipboard.focus(hasWindowFocus());connection.foreground(true);updateScreenAwake();}
     @Override protected void onPause(){hudHandler.removeCallbacks(hudTick);resumed=false;resetTextureRate();updateDisplayMode();clipboard.focus(false);releaseMouse();if(trackpad!=null)trackpad.cancel();touchActive=false;if(keyboardDock!=null)keyboardDock.stopRepeating();super.onPause();}

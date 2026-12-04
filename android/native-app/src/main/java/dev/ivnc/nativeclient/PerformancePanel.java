@@ -12,7 +12,9 @@ import java.util.Map;
 /** Displays local media measurements, never connection credentials. Main thread only. */
 final class PerformancePanel {
     private final Activity activity;
+    private final java.util.function.Consumer<String> saveReport;
     private final Map<String,String> values=new HashMap<>();
+    private Map<String,String> completeSample=Map.of();
     private MacLinkPerformance dialog;
     private long sampledAt;
     private final PerformanceHistory history=new PerformanceHistory();
@@ -20,14 +22,18 @@ final class PerformancePanel {
     private int batteryTenths=Integer.MIN_VALUE;
     private float displayHz,textureFps=Float.NaN;
     private boolean textureFpsAvailable;
-    PerformancePanel(Activity activity){this.activity=activity;}
+    PerformancePanel(Activity activity,java.util.function.Consumer<String> saveReport){this.activity=activity;this.saveReport=saveReport;}
     private String tr(String en,String zh){return activity.getResources().getConfiguration().getLocales().get(0).getLanguage().equals("zh")?zh:en;}
     void update(String metrics){
         if(!metrics.startsWith("hp_post_fps=")&&!metrics.startsWith("hp_posts=")&&!metrics.startsWith("hp_decode_p95_ms=")&&!metrics.startsWith("hp_post_gap_ms=")&&!metrics.startsWith("hp_decode_frame_estimate=")&&!metrics.startsWith("hp_queue_wait_max_ms=")&&!metrics.startsWith("hp_video_crypto_ms=")&&!metrics.startsWith("hp_stage_decode_wait_count=")&&!metrics.startsWith("hp_requested_hz="))return;
         if(metrics.startsWith("hp_post_fps=")||metrics.startsWith("hp_requested_hz="))values.clear();
+        if(metrics.startsWith("hp_requested_hz="))completeSample=Map.of();
         for(String item:metrics.split(" ")){int eq=item.indexOf('=');if(eq>0)values.put(item.substring(0,eq),item.substring(eq+1));}
         sampledAt=android.os.SystemClock.elapsedRealtime();
-        if(metrics.startsWith("hp_posts="))recordPressure(false);
+        if(metrics.startsWith("hp_posts=")){
+            completeSample=Map.copyOf(values);
+            recordPressure(false);
+        }
     }
     void localDisplay(float hz,float fps){
         displayHz=hz;
@@ -64,13 +70,22 @@ final class PerformancePanel {
             "\n"+tr("Queue wait","队列等待")+"  "+metric("hp_queue_wait_ms","ms")+
             "\n"+tr("End-to-end","端到端延迟")+"  —\n"+tr("Audio packets / skipped","音频包 / 跳过")+"  "+metric("hp_audio_packets","")+" / "+metric("hp_audio_skipped","");
     }
-    void reset(){values.clear();sampledAt=0;history.reset();localDisplay(0,Float.NaN);refresh();}
+    void reset(){values.clear();completeSample=Map.of();sampledAt=0;history.reset();localDisplay(0,Float.NaN);refresh();}
     boolean showing(){return dialog!=null&&dialog.showing();}
     void close(){if(dialog!=null)dialog.close();}
     void show(){
         if(showing())return;
-        dialog=new MacLinkPerformance(activity);refresh();
+        dialog=new MacLinkPerformance(activity,this::exportReport);refresh();
     }
+    private void exportReport(){
+        if(!hasSamples())return;
+        try{
+            saveReport.accept(PerformanceReport.create(activity,completeSample,displayHz,textureFps,batteryTemperature(),history));
+        }catch(org.json.JSONException error){
+            android.widget.Toast.makeText(activity,tr("Could not prepare the report","无法生成报告"),android.widget.Toast.LENGTH_SHORT).show();
+        }
+    }
+    private boolean hasSamples(){return completeSample.containsKey("hp_post_fps");}
     private String metric(String key,String unit){String value=sampledAt==0||android.os.SystemClock.elapsedRealtime()-sampledAt>3000?null:values.get(key);return value==null||value.equals("na")?"—":value+(unit.isEmpty()?"":" "+unit);}
     private String localAudioBacklog(){
         if(!"1".equals(metric("hp_audio_output_alive","")))return "—";
@@ -142,7 +157,7 @@ final class PerformancePanel {
         refresh();
     }
     private void recordPressure(boolean thermalChange){
-        history.add(ThermalMonitor.current(),batteryTemperature(),values,thermalChange);
+        history.add(ThermalMonitor.current(),batteryTemperature(),completeSample,thermalChange);
     }
     private String thermalCorrelation(){
         PerformanceHistory.Point sample=history.latest();
@@ -153,6 +168,7 @@ final class PerformancePanel {
     private static String sampleValue(String value,String unit){return value==null||value.equals("na")?"—":value+" "+unit;}
     void refresh(){
         if(!showing())return;
+        dialog.setExportEnabled(hasSamples());
         if(sampledAt==0){dialog.update(tr("Waiting for HPSS measurements. Standard VNC does not provide these metrics.","等待 HPSS 性能采样。普通 VNC 不提供这些指标。"));return;}
         dialog.update(tr("Active backend","实际解码后端")+"\n"+metric("hp_backend","")+"\n\n"+
             tr("Requested / HPSS confirmed refresh","请求 / HPSS 确认刷新率")+"\n"+requestedHz(null)+" / "+answerHz()+"\n\n"+
@@ -196,7 +212,7 @@ final class PerformancePanel {
             tr("A/V sync offset unavailable without a shared sender clock","缺少共同发送时钟，暂无法测量音画同步偏差")+"\n\n"+
             tr("Audio buffer / PCM queue","音频缓冲 / PCM 排队")+"\n"+metric("hp_audio_buffer_ms","ms")+" / "+metric("hp_audio_pcm_queue_ms","ms")+"\n\n"+
             tr("Actual UDP receive buffers audio / video","UDP 实际接收缓冲 音频 / 视频")+"\n"+metric("hp_udp_audio_rcvbuf","B")+" / "+metric("hp_udp_video_rcvbuf","B")+"\n\n"+
-            tr("Video ingress drops","视频接收队列丢包")+"\n"+metric("hp_queue_drops","")+"\n\n"+
+            tr("Video ingress drops / RTP gaps (estimate)","视频接收队列丢包 / RTP 缺包估算")+"\n"+metric("hp_queue_drops","")+" / "+metric("hp_rtp_missing_estimate","")+"\n\n"+
             tr("Audio decoder starts","音频解码器启动次数")+"\n"+metric("hp_audio_attempts","")+"\n\n"+
             tr("System thermal status / recent peak","系统热状态 / 近期最高等级")+"\n"+
             thermal(ThermalMonitor.current())+" / "+thermal(history.recentPeakThermal())+

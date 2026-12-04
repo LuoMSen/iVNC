@@ -8,7 +8,8 @@ import java.util.Map;
 final class PerformanceHistory {
     record Point(long elapsedMs, int thermalStatus, int batteryTenths,
                  String postFps, String decodeMs, String oldestVideoMs,
-                 String decodeQueue, String audioProtection, boolean thermalChange) {}
+                 String decodeQueue, String audioProtection, String catchUp, String submitTarget,
+                 boolean thermalChange) {}
 
     private static final int LIMIT = 60;
     private final ArrayDeque<Point> points = new ArrayDeque<>(LIMIT);
@@ -23,7 +24,8 @@ final class PerformanceHistory {
         if (points.size() == LIMIT) points.removeFirst();
         points.addLast(new Point(SystemClock.elapsedRealtime() - start, thermalStatus, batteryTenths,
             metrics.get("hp_post_fps"), metrics.get("hp_decode_ms"), metrics.get("hp_video_oldest_ms"),
-            metrics.get("hp_decode_queue"), metrics.get("hp_audio_video_protection"), thermalChange));
+            metrics.get("hp_decode_queue"), metrics.get("hp_audio_video_protection"),
+            metrics.get("hp_video_catchup"), metrics.get("hp_submit_target_hz"), thermalChange));
     }
 
     Iterable<Point> points() { return points; }

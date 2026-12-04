@@ -25,6 +25,9 @@ so physical video presentation FPS stays unknown.
 The performance panel records Android thermal pressure changes and recent media
 samples, including submission FPS, decode time, and video queue age. Battery
 temperature is shown separately. CPU and GPU temperatures are unavailable.
+Use **Export JSON** in the performance panel to save a report through the Android
+file picker. The report contains device and aggregate media diagnostics, recent
+thermal and pacing samples, and no hostnames, usernames, passwords, or keys.
 
 ## Motivation
 
