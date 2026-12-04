@@ -36,6 +36,7 @@ VideoDecoder::VideoDecoder(int width, int height, int stripes)
         seen_.resize(stripes, false);
         presentation_.resize(size_t(width)*height*4);
         changedRows_.resize(height,true);
+        dirtyLast_=height;
     } catch (...) {
         av_frame_free(&frame_);
         avcodec_free_context(&codec_);
@@ -127,6 +128,8 @@ int VideoDecoder::paint(int stripe) {
         size_t(height_ - y) * width_ * 4);
     decodedWidth_=frame_->width; decodedHeight_=frame_->height;
     std::fill(changedRows_.begin()+y,changedRows_.begin()+std::min(height_,y+frame_->height),true);
+    dirtyFirst_=std::min(dirtyFirst_,y);
+    dirtyLast_=std::max(dirtyLast_,std::min(height_,y+frame_->height));
     seen_[stripe] = true;
     if(gpuDisabled_.load()&&gpuCapture_){gpuCapture_=false;gpuMailbox_.clear();}
     if(gpuCapture_&&!gpuMailbox_.publish(stripe,frame_)){
@@ -143,9 +146,9 @@ int VideoDecoder::preparePresentation() {
     // All regions are required only for initialization. Apple subsequently sends
     // dirty stripes independently; unchanged regions may never arrive again.
     if (!std::all_of(seen_.begin(), seen_.end(), [](bool seen) { return seen; })) return 0;
-    for(int row=0;row<height_;){
+    for(int row=dirtyFirst_;row<dirtyLast_;){
         if(!changedRows_[row]){++row;continue;}
-        int first=row;while(row<height_&&changedRows_[row])++row;
+        int first=row;while(row<dirtyLast_&&changedRows_[row])++row;
         size_t offset=size_t(first)*width_*4;
         memcpy(presentation_.data()+offset,pixels_.data()+offset,size_t(row-first)*width_*4);
         std::fill(changedRows_.begin()+first,changedRows_.begin()+row,false);
@@ -157,6 +160,7 @@ int VideoDecoder::preparePresentation() {
     if(gpuDisabled_.load()){gpuMailbox_.clear();gpuBatch_={};}
     else gpuBatch_=gpuMailbox_.take();
 #endif
+    dirtyFirst_=height_;dirtyLast_=0;
     prepared_=true;
     dirty_=false;
 #ifdef MACLINK_EXPERIMENTAL_GPU
