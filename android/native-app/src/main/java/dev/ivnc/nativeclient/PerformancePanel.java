@@ -104,6 +104,18 @@ final class PerformancePanel {
             metric(prefix+"_mean_ms","ms")+" / "+metric(prefix+"_max_ms","ms")+" / "+
             metric(prefix+"_p95_ms","ms")+" / "+metric(prefix+"_p99_ms","ms")+"\n\n";
     }
+    private String renderer(){
+        return switch(metric("hp_render_status","")){
+            case "0" -> "CPU";
+            case "1" -> tr("Waiting for OpenGL ES","等待 OpenGL ES 初始化");
+            case "2" -> "OpenGL ES";
+            case "3" -> tr("CPU · GPU failed","CPU · GPU 运行失败");
+            case "4" -> tr("CPU · unsupported GPU input","CPU · GPU 输入格式不支持");
+            case "5" -> tr("CPU · GPU support absent in build","CPU · 此版本未启用 GPU 支持");
+            case "6" -> tr("CPU · EGL context or Surface failed","CPU · EGL 上下文或 Surface 失效");
+            default -> "—";
+        };
+    }
     private String decoderThreads(){
         String requested=metric("hp_ffmpeg_threads_requested","");
         String configured=metric("hp_ffmpeg_threads","");
@@ -131,6 +143,7 @@ final class PerformancePanel {
             stage("window_copy","CPU copy to Surface","CPU 复制到 Surface")+
             stage("gpu_upload","GPU texture upload (CPU elapsed)","GPU 纹理上传（CPU 侧耗时）")+
             stage("gpu_compose","GPU shader and stripe composition (CPU elapsed)","GPU 着色器与条带合成（CPU 侧耗时）")+
+            stage("gpu_execution","GPU upload and composition execution","GPU 上传与合成执行耗时")+
             stage("egl_swap","eglSwapBuffers call","eglSwapBuffers 调用")+
             stage("window_lock","ANativeWindow_lock call","ANativeWindow_lock 调用")+
             stage("window_post","ANativeWindow_unlockAndPost call","ANativeWindow_unlockAndPost 调用");
@@ -186,7 +199,8 @@ final class PerformancePanel {
             tr("Android display refresh","Android 屏幕刷新率")+"\n"+androidHz()+"\n\n"+
             tr("Surface submissions","画面提交频率")+"\n"+metric("hp_post_fps","FPS")+"\n\n"+
             tr("Complete desktop compositions","完整桌面合成频率")+"\n"+metric("hp_composed_fps","FPS")+"\n\n"+
-            tr("CPU desktop buffers","CPU 桌面缓冲数量")+"\n"+metric("hp_presentation_buffers","")+"\n\n"+
+            tr("Renderer","渲染路径")+"\n"+renderer()+"\n\n"+
+            tr("Allocated CPU desktop buffers","已分配 CPU 桌面缓冲")+"\n"+metric("hp_presentation_buffers","")+"\n\n"+
             tr("New TextureView buffers (presentation estimate)","TextureView 新缓冲率（呈现估算）")+"\n"+textureRate()+"\n\n"+
             tr("Physical video presentation FPS","实际屏幕视频呈现帧率")+"\n"+tr("Unknown","未知")+"\n\n"+
             tr("FFmpeg requested / configured threads","FFmpeg 请求 / 配置线程数")+"\n"+decoderThreads()+"\n\n"+

@@ -18,7 +18,8 @@ final class NativeVideo {
         AVAILABLE = loaded;
     }
     static native long create(int width, int height, int stripes);
-    static native long createConfigured(int width, int height, int stripes, boolean triple, int threads);
+    static native long createConfigured(int width, int height, int stripes, boolean triple, int threads, boolean gpu);
+    static native int renderStatus(long handle);
     static native int[] decoderInfo(long handle);
     static native int bufferCount(long handle);
     static native void surface(long handle, Surface surface);

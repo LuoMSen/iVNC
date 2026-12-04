@@ -10,7 +10,7 @@ class VideoTiming {
 public:
     enum Stage : std::size_t {
         SendPacket, ReceiveFrame, ConvertRgba, ComposeCpu, CopyDesktop, CopyWindow,
-        GpuUpload, GpuCompose, EglSwap, WindowLock, WindowPost, StageCount
+        GpuUpload, GpuCompose, EglSwap, WindowLock, WindowPost, GpuExecution, StageCount
     };
     static constexpr std::size_t ValuesPerStage = 5;
     using Report = std::array<int64_t, StageCount * ValuesPerStage>;
@@ -32,6 +32,8 @@ public:
         Stage stage_;
         Clock::time_point start_;
     };
+
+    void recordGpuExecution(int64_t ns) { if(ns>0)observe(GpuExecution,ns); }
 
     Report drain() {
         std::array<Sample, StageCount> samples;

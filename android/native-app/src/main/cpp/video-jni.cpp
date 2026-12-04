@@ -15,7 +15,7 @@ extern "C" {
 
 namespace {
 std::mutex registryMutex;
-struct Entry { std::mutex mutex, renderMutex; VideoDecoder decoder; AVBufferPool* packetPool=nullptr; int packetCapacity=0; Entry(int w,int h,int n,bool triple,int threads):decoder(w,h,n,triple,threads){} ~Entry(){av_buffer_pool_uninit(&packetPool);} };
+struct Entry { std::mutex mutex, renderMutex; VideoDecoder decoder; AVBufferPool* packetPool=nullptr; int packetCapacity=0; Entry(int w,int h,int n,bool triple,int threads,bool gpu):decoder(w,h,n,triple,threads,gpu){} ~Entry(){av_buffer_pool_uninit(&packetPool);} };
 std::unordered_map<jlong,std::shared_ptr<Entry>> registry;
 jlong nextHandle=1;
 // Keep the entry alive after releasing the registry lock.
@@ -27,9 +27,9 @@ std::shared_ptr<Entry> lookup(jlong handle) {
 }
 
 namespace {
-jlong createDecoder(jint width, jint height, jint stripes, bool triple, jint threads) {
+jlong createDecoder(jint width, jint height, jint stripes, bool triple, jint threads, bool gpu) {
     try {
-        auto decoder=std::make_shared<Entry>(width,height,stripes,triple,threads);
+        auto decoder=std::make_shared<Entry>(width,height,stripes,triple,threads,gpu);
         if(!decoder->decoder.valid())return 0;
         std::lock_guard<std::mutex> lock(registryMutex);
         if(nextHandle==INT64_MAX)return 0;
@@ -41,11 +41,11 @@ jlong createDecoder(jint width, jint height, jint stripes, bool triple, jint thr
 }
 extern "C" JNIEXPORT jlong JNICALL
 Java_dev_ivnc_nativeclient_NativeVideo_create(JNIEnv*,jclass,jint width,jint height,jint stripes) {
-    return createDecoder(width,height,stripes,false,0);
+    return createDecoder(width,height,stripes,false,0,false);
 }
 extern "C" JNIEXPORT jlong JNICALL
-Java_dev_ivnc_nativeclient_NativeVideo_createConfigured(JNIEnv*,jclass,jint width,jint height,jint stripes,jboolean triple,jint threads) {
-    return createDecoder(width,height,stripes,triple==JNI_TRUE,threads);
+Java_dev_ivnc_nativeclient_NativeVideo_createConfigured(JNIEnv*,jclass,jint width,jint height,jint stripes,jboolean triple,jint threads,jboolean gpu) {
+    return createDecoder(width,height,stripes,triple==JNI_TRUE,threads,gpu==JNI_TRUE);
 }
 extern "C" JNIEXPORT jintArray JNICALL
 Java_dev_ivnc_nativeclient_NativeVideo_decoderInfo(JNIEnv* env,jclass,jlong handle) {
@@ -60,6 +60,11 @@ Java_dev_ivnc_nativeclient_NativeVideo_decoderInfo(JNIEnv* env,jclass,jlong hand
     return result;
 }
 
+extern "C" JNIEXPORT jint JNICALL
+Java_dev_ivnc_nativeclient_NativeVideo_renderStatus(JNIEnv*,jclass,jlong handle) {
+    auto entry=lookup(handle);
+    return entry ? entry->decoder.renderStatus() : 0;
+}
 extern "C" JNIEXPORT jint JNICALL
 Java_dev_ivnc_nativeclient_NativeVideo_bufferCount(JNIEnv*,jclass,jlong handle) {
     auto entry=lookup(handle);
@@ -139,10 +144,11 @@ Java_dev_ivnc_nativeclient_NativeVideo_present(JNIEnv*, jclass, jlong handle) {
     auto* decoder=entry?&entry->decoder:nullptr;
     if(!decoder)return -1;
     std::unique_lock<std::mutex> render(entry->renderMutex);
-    const bool composed = decoder->preparePresentation() > 0;
+    const int composed=decoder->preparePresentation();
+    if(composed<0)return composed;
     lock.unlock();
     int posted = decoder->postPrepared();
-    return posted < 0 ? posted : posted | (composed ? 0x20000 : 0);
+    return posted < 0 ? posted : posted | (composed>0 ? 0x20000 : 0);
 }
 extern "C" JNIEXPORT void JNICALL
 Java_dev_ivnc_nativeclient_NativeVideo_destroy(JNIEnv*, jclass, jlong handle) {

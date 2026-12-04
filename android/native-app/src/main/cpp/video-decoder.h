@@ -17,10 +17,11 @@ extern "C" {
 /** Owns one low-latency stream and paints complete striped pictures to a Surface. */
 class VideoDecoder {
 public:
-    VideoDecoder(int width, int height, int stripes, bool tripleBuffer = false, int threads = 0);
+    VideoDecoder(int width, int height, int stripes, bool tripleBuffer = false, int threads = 0, bool gpuRequested = false);
     ~VideoDecoder();
     bool valid() const { return codec_ != nullptr; }
     int bufferCount() const { return tripleBuffered_ ? 3 : 2; }
+    int renderStatus() const { return renderStatus_.load(); }
     std::array<int, 6> decoderInfo() const;
     void setWindow(ANativeWindow* window);
     // Low 16 bits count decoded stripes; bit 16 means a complete picture was presented.
@@ -31,27 +32,28 @@ public:
     int present();
     int preparePresentation();
     int postPrepared();
-    void enableGpuCapture(bool enabled) { gpuCapture_=enabled; if(!enabled)gpuMailbox_.clear(); }
-    GpuStripeMailbox::Batch takeGpuStripes(){return gpuMailbox_.take();}
-    bool gpuCaptureFailed() const {return gpuCaptureFailed_.load();}
     VideoTiming::Report drainTimings() { return timing_.drain(); }
     void dimensions(int* out) const;
-    const uint8_t* snapshot(int& width,int& height) const;
+    const uint8_t* snapshot(int& width,int& height);
     int decodedWidth_=0, decodedHeight_=0;
     std::atomic<int> surfaceWidth_{0}, surfaceHeight_{0};
 private:
     int paint(int stripe);
+    int convertCpu(const AVFrame& frame,int top);
+    int paintCpu(const AVFrame& frame,int stripe);
+    int restoreCpu(bool switchBackend);
     void stagePresentation();
     int width_, height_, stripes_;
     GpuStripeMailbox gpuMailbox_;
-    bool gpuCapture_=false; // guarded by the decoder lock
-    std::atomic<bool> gpuCaptureFailed_{false};
+    bool cpuStale_=false, gpuDirty_=false, gpuBatchPrepared_=false, gpuBatchFresh_=false;
     VideoTiming timing_;
     GpuRenderer gpu_{&timing_};
     GpuStripeMailbox::Batch gpuBatch_{};
-    bool gpuReseed_=true;
     bool gpuActive_=false;
-    std::atomic<bool> gpuDisabled_{false};
+    std::atomic<bool> gpuDisabled_{true};
+    // 0 CPU, 1 GPU pending, 2 GPU active, 3 GPU failure, 4 unsupported YUV,
+    // 5 GPU was compiled out, 6 GPU surface/context reset failed.
+    std::atomic<int> renderStatus_{0};
     bool dirty_ = false;
     bool prepared_ = false;
     AVCodecContext* codec_ = nullptr;

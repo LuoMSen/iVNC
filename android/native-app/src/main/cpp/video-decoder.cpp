@@ -9,7 +9,7 @@ extern "C" {
 #include <libavutil/imgutils.h>
 }
 
-VideoDecoder::VideoDecoder(int width, int height, int stripes, bool tripleBuffer, int threads)
+VideoDecoder::VideoDecoder(int width, int height, int stripes, bool tripleBuffer, int threads, bool gpuRequested)
     : width_(width), height_(height), stripes_(stripes), requestedThreads_(std::clamp(threads, 0, 4)) {
     // Limit memory even if a malformed server advertises an unreasonable display.
     if (width < 1 || height < 1 || width > 4096 || height > 4096 ||
@@ -52,6 +52,14 @@ VideoDecoder::VideoDecoder(int width, int height, int stripes, bool tripleBuffer
         avcodec_free_context(&codec_);
         return;
     }
+    if (gpuRequested && !tripleBuffer) {
+#if defined(MACLINK_EXPERIMENTAL_GPU) && MACLINK_EXPERIMENTAL_GPU
+        gpuDisabled_.store(false);
+        renderStatus_.store(1);
+#else
+        renderStatus_.store(5);
+#endif
+    }
     if (tripleBuffer) {
         try {
             rowVersion_.resize(height);
@@ -79,7 +87,8 @@ VideoDecoder::~VideoDecoder() {
 
 void VideoDecoder::setWindow(ANativeWindow* window) {
     gpu_.close();gpuActive_=false;
-    gpuMailbox_.clear();gpuBatch_={};gpuReseed_=true;
+    gpuBatch_={};gpuBatchPrepared_=false;
+    if (!gpuDisabled_.load())renderStatus_.store(1);
     ANativeWindow* previous = window_;
     window_ = window; // Incoming reference is owned even when the address is unchanged.
     if (previous) ANativeWindow_release(previous);
@@ -146,28 +155,47 @@ int VideoDecoder::paint(int stripe) {
     if (frame_->width != width_ || frame_->height < 1 || frame_->height > height_ + 64 || stripe<0 || stripe>=stripes_) return -5;
     const int y = stripe * frame_->height;
     if(y>=height_)return -5;
+    if (!gpuDisabled_.load()) {
+        const bool supported=GpuRenderer::supports(*frame_);
+        if (supported && gpuMailbox_.publish(stripe,frame_)) {
+            decodedWidth_=frame_->width;decodedHeight_=frame_->height;
+            seen_[stripe]=true;
+            cpuStale_=gpuDirty_=dirty_=true;
+            return 0;
+        }
+        renderStatus_.store(supported ? 3 : 4);
+        gpuDisabled_.store(true);
+    }
+    if (cpuStale_) {
+        const int restored=restoreCpu(true);
+        if(restored<0)return restored;
+    }
+    return paintCpu(*frame_,stripe);
+}
+
+int VideoDecoder::convertCpu(const AVFrame& frame,int y) {
     // Convert into a full-height scratch stripe so the last padded stripe cannot overflow.
-    const bool padded = frame_->height > height_ - y;
+    const bool padded = frame.height > height_ - y;
     {
         VideoTiming::Scope timer(timing_, VideoTiming::ConvertRgba);
-        const auto format=AVPixelFormat(frame_->format);
-        if (!scaler_ || scalerHeight_ != frame_->height || scalerFormat_ != format) {
-            scaler_ = sws_getCachedContext(scaler_, width_, frame_->height, format,
-                width_, frame_->height, AV_PIX_FMT_RGBA, SWS_BILINEAR, nullptr, nullptr, nullptr);
+        const auto format=AVPixelFormat(frame.format);
+        if (!scaler_ || scalerHeight_ != frame.height || scalerFormat_ != format) {
+            scaler_ = sws_getCachedContext(scaler_, width_, frame.height, format,
+                width_, frame.height, AV_PIX_FMT_RGBA, SWS_BILINEAR, nullptr, nullptr, nullptr);
             if (!scaler_) return -6;
-            scalerHeight_ = frame_->height;
+            scalerHeight_ = frame.height;
             scalerFormat_ = format;
             scalerMatrix_ = scalerRange_ = -1;
         }
         int matrix=SWS_CS_DEFAULT;
-        switch (frame_->colorspace) {
+        switch (frame.colorspace) {
             case AVCOL_SPC_BT709: matrix=SWS_CS_ITU709; break;
             case AVCOL_SPC_FCC: matrix=SWS_CS_FCC; break;
             case AVCOL_SPC_SMPTE240M: matrix=SWS_CS_SMPTE240M; break;
             case AVCOL_SPC_BT2020_NCL: matrix=SWS_CS_BT2020; break;
             default: break;
         }
-        const int range=frame_->color_range == AVCOL_RANGE_JPEG || format == AV_PIX_FMT_YUVJ420P ||
+        const int range=frame.color_range == AVCOL_RANGE_JPEG || format == AV_PIX_FMT_YUVJ420P ||
             format == AV_PIX_FMT_YUVJ422P || format == AV_PIX_FMT_YUVJ444P || format == AV_PIX_FMT_YUVJ440P;
         if (scalerMatrix_ != matrix || scalerRange_ != range) {
             const int* coefficients = sws_getCoefficients(matrix);
@@ -177,32 +205,51 @@ int VideoDecoder::paint(int stripe) {
             }
         }
         if (padded) {
-            try { const size_t required=size_t(width_) * frame_->height * 4 + AV_INPUT_BUFFER_PADDING_SIZE; if(scratch_.size()<required)scratch_.resize(required); }
+            try { const size_t required=size_t(width_) * frame.height * 4 + AV_INPUT_BUFFER_PADDING_SIZE; if(scratch_.size()<required)scratch_.resize(required); }
             catch (...) { return AVERROR(ENOMEM); }
         }
         uint8_t* destinations[] = { padded ? scratch_.data() : pixels_.data() + size_t(y) * width_ * 4, nullptr, nullptr, nullptr };
         int strides[] = { width_ * 4, 0, 0, 0 };
-        if (sws_scale(scaler_, frame_->data, frame_->linesize, 0, frame_->height, destinations, strides) != frame_->height) return -7;
+        if (sws_scale(scaler_, frame.data, frame.linesize, 0, frame.height, destinations, strides) != frame.height) return -7;
     }
+    if (padded) {
+        VideoTiming::Scope timer(timing_, VideoTiming::ComposeCpu);
+        memcpy(pixels_.data() + size_t(y) * width_ * 4, scratch_.data(),
+            size_t(height_ - y) * width_ * 4);
+    }
+    return 0;
+}
+
+int VideoDecoder::paintCpu(const AVFrame& frame,int stripe) {
+    const int y=stripe*frame.height;
+    const int converted=convertCpu(frame,y);
+    if(converted<0)return converted;
     {
         VideoTiming::Scope timer(timing_, VideoTiming::ComposeCpu);
-        if (padded) memcpy(pixels_.data() + size_t(y) * width_ * 4, scratch_.data(),
-            size_t(height_ - y) * width_ * 4);
-        decodedWidth_=frame_->width; decodedHeight_=frame_->height;
-        const int bottom=std::min(height_,y+frame_->height);
+        decodedWidth_=frame.width; decodedHeight_=frame.height;
+        const int bottom=std::min(height_,y+frame.height);
         if (tripleBuffered_) std::fill(rowVersion_.begin()+y,rowVersion_.begin()+bottom,++generation_);
         else std::fill(changedRows_.begin()+y,changedRows_.begin()+bottom,true);
         dirtyFirst_=std::min(dirtyFirst_,y);
-        dirtyLast_=std::max(dirtyLast_,std::min(height_,y+frame_->height));
+        dirtyLast_=std::max(dirtyLast_,std::min(height_,y+frame.height));
         seen_[stripe] = true;
     }
-    if(gpuDisabled_.load()&&gpuCapture_){gpuCapture_=false;gpuMailbox_.clear();}
-    if(gpuCapture_&&!gpuMailbox_.publish(stripe,frame_)){
-        gpuCaptureFailed_.store(true);
-        gpuCapture_=false;
+    dirty_ = true;
+    return 0;
+}
+
+int VideoDecoder::restoreCpu(bool switchBackend) {
+    const auto& frames=gpuMailbox_.latest();
+    for (int stripe=0;stripe<stripes_;++stripe) {
+        if (!frames[stripe]) continue;
+        const auto& frame=*frames[stripe];
+        const int converted=switchBackend ? paintCpu(frame,stripe) : convertCpu(frame,stripe*frame.height);
+        if (converted<0)return converted;
+    }
+    if (switchBackend) {
+        cpuStale_=false;
         gpuMailbox_.clear();
     }
-    dirty_ = true;
     return 0;
 }
 
@@ -232,10 +279,23 @@ void VideoDecoder::stagePresentation() {
 }
 
 int VideoDecoder::preparePresentation() {
+    if (gpuDisabled_.load() && cpuStale_) {
+        const int restored=restoreCpu(true);
+        if (restored<0)return restored;
+    }
     if (!dirty_ && !staged_) return 0;
     // All regions are required only for initialization. Apple subsequently sends
     // dirty stripes independently; unchanged regions may never arrive again.
     if (!std::all_of(seen_.begin(), seen_.end(), [](bool seen) { return seen; })) return 0;
+    if (!gpuDisabled_.load()) {
+        gpuBatch_=gpuMailbox_.take(!gpuActive_ || prepared_);
+        gpuBatchPrepared_=true;
+        prepared_=true;dirty_=false;
+        gpuBatchFresh_=gpuDirty_;
+        gpuDirty_=false;
+        return 0;
+    }
+    gpuBatchPrepared_=false;gpuBatch_={};
     if (tripleBuffered_) {
         if (dirty_) stagePresentation();
         stagedDuringPost_=false;
@@ -258,25 +318,15 @@ int VideoDecoder::preparePresentation() {
             std::fill(changedRows_.begin()+first,changedRows_.begin()+row,false);
         }
     }
-#ifdef MACLINK_EXPERIMENTAL_GPU
-    // Keep the GPU batch aligned with the prepared CPU mosaic. If a prior post
-    // failed, reseed rather than losing its pending dirty stripes.
-    if(prepared_)gpuReseed_=true;
-    if(gpuDisabled_.load()){gpuMailbox_.clear();gpuBatch_={};}
-    else gpuBatch_=gpuMailbox_.take();
-#endif
     dirtyFirst_=height_;dirtyLast_=0;
     prepared_=true;
     dirty_=false;
-#ifdef MACLINK_EXPERIMENTAL_GPU
-    if(!gpuDisabled_.load()&&!gpuCaptureFailed_.load())gpuCapture_=true;
-#endif
     return fresh ? 1 : 0;
 }
 
 int VideoDecoder::present() {
-    preparePresentation();
-    return postPrepared();
+    const int prepared=preparePresentation();
+    return prepared<0 ? prepared : postPrepared();
 }
 
 int VideoDecoder::postPrepared() {
@@ -287,21 +337,37 @@ int VideoDecoder::postPrepared() {
         explicit PostScope(std::atomic<bool>& value) : posting(value) { posting.store(true); }
         ~PostScope() { posting.store(false); }
     } postScope(posting_);
-    // Experimental GPU presentation: CPU mosaic remains authoritative for fallback.
-    // Opt in at build time until device validation is complete.
-#ifdef MACLINK_EXPERIMENTAL_GPU
-    if(!gpuDisabled_){
-        bool ok=gpuActive_?gpu_.attach():gpu_.open(window_);
-        if(ok){
-            // The batch was frozen with the CPU presentation under the decoder lock.
-            if(!gpuActive_||gpuReseed_||gpuCaptureFailed_.load())ok=gpu_.seedDesktop(presentation_.data(),width_,height_);
-            else ok=gpu_.consume(gpuBatch_,stripes_);
-            if(ok)ok=gpu_.presentDesktop();
+#if defined(MACLINK_EXPERIMENTAL_GPU) && MACLINK_EXPERIMENTAL_GPU
+    if (gpuBatchPrepared_) {
+        bool ok=gpuActive_ ? gpu_.attach() : gpu_.open(window_);
+        if (ok && !gpuActive_) {
+            // Java owns media pacing. Drivers may enforce the EGL config minimum.
+            gpu_.setVsync(false);
+            ok=gpu_.allocateDesktop(width_,height_);
         }
-        if(ok)ok=gpu_.detach();
-        if(ok){gpuBatch_={};gpuActive_=true;gpuReseed_=false;prepared_=false;surfaceWidth_=width_;surfaceHeight_=height_;return 0x10000;}
-        gpu_.close();gpuActive_=false;gpuDisabled_=true;
-        gpuMailbox_.clear();gpuBatch_={};
+        if (ok)ok=gpu_.consume(gpuBatch_,stripes_);
+        const int composed=ok&&gpuBatchFresh_ ? 0x20000 : 0;
+        const bool posted=ok&&gpu_.presentDesktop();
+        ok=posted&&gpu_.detach();
+        gpuBatch_={};gpuBatchPrepared_=false;prepared_=false;
+        if (ok) {
+            gpuActive_=true;
+            int pending=1;
+            renderStatus_.compare_exchange_strong(pending,2);
+            surfaceWidth_=gpu_.surfaceWidth();surfaceHeight_=gpu_.surfaceHeight();
+            return 0x10000|composed;
+        }
+        const bool contextFailure=gpu_.contextFailure();
+        gpu_.close();gpuActive_=false;
+        int status=renderStatus_.load();
+        if (status==1||status==2)renderStatus_.compare_exchange_strong(status,contextFailure?6:3);
+        gpuDisabled_.store(true);
+        surfaceWidth_=0;surfaceHeight_=0;
+        // The next prepare step rebuilds CPU pixels under the decoder mutex.
+        return composed|(posted?0x10000:0);
+    }
+    if (gpuActive_) {
+        gpu_.close();gpuActive_=false;
         surfaceWidth_=0;surfaceHeight_=0;
     }
 #endif
@@ -357,7 +423,8 @@ void VideoDecoder::dimensions(int* out) const {
     out[4]=surfaceWidth_.load();out[5]=surfaceHeight_.load();
 }
 
-const uint8_t* VideoDecoder::snapshot(int& width,int& height) const {
+const uint8_t* VideoDecoder::snapshot(int& width,int& height) {
     if(seen_.empty()||!std::all_of(seen_.begin(),seen_.end(),[](bool seen){return seen;}))return nullptr;
+    if (cpuStale_ && restoreCpu(false)<0)return nullptr;
     width=width_;height=height_;return pixels_.data();
 }

@@ -11,6 +11,7 @@ decoding on a virtual display. High Performance audio uses Android AAC decoding
 and AudioTrack. The performance panel shows interval samples for the decode queue,
 FFmpeg calls, CPU conversion/copies, and Surface operations. Experimental GPU
 upload and composition are timed on the CPU side, with EGL swap shown separately.
+Supported GPUs also report asynchronous stripe-batch execution timing.
 Stage percentiles use 0.25 ms buckets through 32 ms, with the interval maximum as
 the upper bound for overflow samples.
 
@@ -39,6 +40,14 @@ the configured count, active mode, and FFmpeg NEON detection. Actual Slice and
 NEON performance depends on the decoded content and needs device measurements.
 CPU conversion reuses scaler setup until pixel format, stripe height, matrix or
 range changes.
+
+To try OpenGL ES, build with `MACLINK_EXPERIMENTAL_GPU=1`, select **Experimental
+OpenGL ES renderer** in **Media buffers**, and reconnect. It uses retained YUV420
+stripes and a persistent original-resolution desktop texture. CPU conversion
+runs for screenshots and fallback. Unsupported input and GPU failures select
+CPU for that media session. Startup, color matching, swap behavior and sustained
+frame rate need real-device checks. PBO upload is deferred pending measurements
+of direct upload cost and driver stalls.
 
 ## Motivation
 
