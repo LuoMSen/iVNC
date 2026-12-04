@@ -28,7 +28,7 @@ final class HardwareDesktop implements AutoCloseable {
             program=link();
             quad.put(new float[]{-1,-1,0,0,1,-1,1,0,-1,1,0,1,1,1,1,1}).flip();
             decoder=new HardwareStripeDecoder(g.codedWidth(),g.codedHeight(),parameters.csd(),egl.input());
-        }catch(Exception e){close();throw e;}
+        }catch(Exception|LinkageError e){try{close();}catch(RuntimeException|LinkageError cleanup){e.addSuppressed(cleanup);}throw e;}
     }
     boolean submit(HpVideo.Picture picture){return decoder.submit(picture.data(),picture.stripe());}
     /** Poll frequently on the media worker. Never release another output before latching the previous one. */
