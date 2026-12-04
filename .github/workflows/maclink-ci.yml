@@ -11,6 +11,19 @@ concurrency:
   group: maclink-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  source-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: HP protocol regression
+        run: bash scripts/test-hp.sh
+      - name: Input regression
+        run: bash scripts/test-input.sh
   build:
     runs-on: macos-15
     timeout-minutes: 60
