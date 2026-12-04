@@ -31,7 +31,7 @@ fi
 make -j8 > "$VIDEO_ROOT/build.log" 2>&1
 make install > "$VIDEO_ROOT/install.log" 2>&1
 for lib in avutil avcodec swscale; do cp "$VIDEO_ROOT/install/lib/lib${lib}.so" "$OUT/"; done
-"$TOOLCHAIN/bin/aarch64-linux-android31-clang++" -std=c++17 -O3 -fPIC -shared \
+"$TOOLCHAIN/bin/aarch64-linux-android31-clang++" -std=c++17 -fexceptions -O3 -fPIC -shared \
   -I"$VIDEO_ROOT/install/include" -L"$OUT" \
   "$PROJECT_ROOT/android/native-app/src/main/cpp/video-decoder.cpp" \
   "$PROJECT_ROOT/android/native-app/src/main/cpp/video-jni.cpp" \
