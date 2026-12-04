@@ -24,5 +24,7 @@ final class NativeVideo {
     static native int decodeOnly(long handle, byte[] data, long timestamp, int stripe);
     /** Posts the latest composition after queued stripes have caught up. */
     static native int present(long handle);
+    /** Stripe, complete composition and last locked Surface width/height pairs. */
+    static native int[] dimensions(long handle);
     static native void destroy(long handle);
 }
