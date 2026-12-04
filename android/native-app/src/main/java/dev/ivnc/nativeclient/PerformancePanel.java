@@ -84,6 +84,7 @@ final class PerformancePanel {
             tr("Oldest video packet / warning target","最旧视频包等待 / 警告目标")+"\n"+metric("hp_video_oldest_ms","ms")+" / "+metric("hp_video_delay_target_ms","ms")+"\n\n"+
             tr("Video catch-up / backlog recoveries","视频追帧状态 / 积压恢复次数")+"\n"+metric("hp_video_catchup","")+" / "+metric("hp_video_backlog_recoveries","")+"\n\n"+
             tr("Audio submitted / decoded units","音频输入 / 输出单元")+"\n"+metric("hp_audio_submitted","")+" / "+metric("hp_audio_decoded","")+"\n\n"+
+            tr("Audio device pending / RTP clock","音频设备待播放 / RTP 时钟")+"\n"+metric("hp_audio_device_pending_ms","ms")+" / "+metric("hp_audio_clock_hz","Hz")+"\n\n"+
             tr("Audio buffer / PCM queue","音频缓冲 / PCM 排队")+"\n"+metric("hp_audio_buffer_ms","ms")+" / "+metric("hp_audio_pcm_queue_ms","ms")+"\n\n"+
             tr("Video ingress drops","视频接收队列丢包")+"\n"+metric("hp_queue_drops","")+"\n\n"+
             tr("Audio decoder starts","音频解码器启动次数")+"\n"+metric("hp_audio_attempts","")+"\n\n"+
